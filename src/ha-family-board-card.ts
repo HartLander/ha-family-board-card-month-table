@@ -28,6 +28,9 @@ import {
   RIDE_WORDS,
   type Driver,
   buildRrule,
+  seriesOf,
+  shiftSeries,
+  type SeriesInfo,
   parseQuickAdd,
   parseAiEvents,
   presentInWeek,
@@ -275,7 +278,9 @@ interface DialogState {
   start: string; // datetime-local ("YYYY-MM-DDTHH:mm") or date ("YYYY-MM-DD")
   end: string;
   recurring?: boolean; // event is part of a recurring series
-  recurrenceRange: "" | "THISANDFUTURE"; // scope for edit/delete of a series
+  recurrenceRange: "" | "THISANDFUTURE" | "ALL"; // scope for edit/delete of a series
+  series?: SeriesInfo; // the whole series, once its beginning is known
+  original?: RawEvent; // edit: the event as it was when the dialog opened
   repeat: RepeatFreq; // new events only: make it a series ("" = once)
   repeatUntil: string; // last day of the series ("YYYY-MM-DD"), "" = open-ended
   calendarOptions?: string[]; // when a person has several writable calendars
@@ -2180,15 +2185,19 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       class="date-markers"
       style=${styleMap({ color: this._config.month_table_marker_text_color || undefined })}
     >
-      ${markers.map((event) =>
-        this._config.month_table_marker_mode === "chip"
-          ? html`<span
-              class="date-marker-chip"
-              style=${styleMap({ "--fc": this._markerColor(event) })}
-              >${event.summary}</span
-            >`
-          : html`<span class="date-marker-text">${event.summary}</span>`,
-      )}
+      ${markers.map((event) => {
+        const chip = this._config.month_table_marker_mode === "chip";
+        const cls = chip ? "date-marker-chip" : "date-marker-text";
+        const style = styleMap({ "--fc": chip ? this._markerColor(event) : undefined });
+        if (event.private) return html`<span class=${cls} style=${style}>${event.summary}</span>`;
+        return html`<button
+          class="${cls} tap"
+          style=${style}
+          @click=${(e: Event) => this._tapEvent(e, event)}
+          @keydown=${(e: Event) => e.stopPropagation()}
+          .textContent=${event.summary}
+        ></button>`;
+      })}
     </span>`;
   }
 
@@ -2207,7 +2216,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   }
 
   /** One family event as a chip: icon, time (if it starts that day), title. */
-  private _familyChip(r: RawEvent, date: Date) {
+  private _familyChip(r: RawEvent, date: Date, nested = false) {
     const color = this._calMeta(r.calendar).color || "var(--secondary-text-color)";
     const icon = this._calIcon(r.calendar);
     const emoji = !icon && this._iconsOn ? this._autoIcon(r.summary) : "";
@@ -2232,11 +2241,30 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         >
       </button>`;
     }
-    return html`<span class="famchip" style="--fc:${color}" title=${label}>
-      ${icon ? html`<ha-icon .icon=${icon}></ha-icon>` : nothing}${emoji}${
+    const inner = html`${icon ? html`<ha-icon .icon=${icon}></ha-icon>` : nothing}${emoji}${
         time ? html`<b>${time}</b> ` : nothing
-      }<span class="famtext">${this._shown(r.summary, r.start)}</span>
-    </span>`;
+      }<span class="famtext">${this._shown(r.summary, r.start)}</span>`;
+    if (r.private)
+      return html`<span class="famchip" style="--fc:${color}" title=${label}>${inner}</span>`;
+    // inside a month cell, itself a button, the chip takes the pointer only (like the events there)
+    if (nested)
+      return html`<span
+        class="famchip tap"
+        style="--fc:${color}"
+        title=${label}
+        @click=${(e: Event) => this._tapEvent(e, r)}
+      >
+        ${inner}
+      </span>`;
+    return html`<button
+      class="famchip tap"
+      style="--fc:${color}"
+      title=${label}
+      @click=${(e: Event) => this._tapEvent(e, r)}
+      @keydown=${(e: Event) => e.stopPropagation()}
+    >
+      ${inner}
+    </button>`;
   }
 
   /** Band of family events for a day (day/timeline/now view), or nothing. */
@@ -4438,36 +4466,49 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
             const family = this._familyOn(date).filter(
               (event) => !month || !this._markerCals().includes(event.calendar),
             );
+            // With buttons in the cell the date becomes the day button: no button in a button.
+            const split =
+              family.some((event) => !event.private) ||
+              (this._config.month_table_marker_mode !== "indicator" &&
+                markers.some((event) => !event.private));
+            const onDayKey = (k: KeyboardEvent) => {
+              if (k.key === "Enter" || k.key === " ") {
+                k.preventDefault();
+                openDay(d);
+              }
+            };
+            const dayName = html`<span class="sr">${this._dateLabel(dateFor(d))}:</span> ${
+                month
+                  ? html`<span class="month-date">
+                      <b>${short[(dateFor(d).getDay() - this._firstDayJs + 7) % 7]}</b>
+                      <span
+                        >${toLocalDate(dateFor(d)).slice(8)}.${toLocalDate(dateFor(d)).slice(5, 7)}.</span
+                      >
+                    </span>`
+                  : this._config.week_dates
+                    ? html`<span class="wdname" aria-hidden="true"
+                        ><b>${short[d]}</b><small>${dayMonth.format(dateFor(d))}</small></span
+                      >`
+                    : html`<b>${short[d]}</b>`
+              }`;
             return html`
               <div
                 class="wday ${current ? "today" : ""} ${markers.length ? "has-markers" : ""} ${outline && current && shown.length === 0 ? "row-end" : ""}"
                 style=${styleMap(styles?.date ?? {})}
                 aria-current=${month && current ? "date" : nothing}
                 title=${markers.length ? markers.map((event) => event.summary).join(" · ") : this._t("day")}
-                role="button"
-                tabindex="0"
+                role=${split ? nothing : "button"}
+                tabindex=${split ? nothing : "0"}
                 @click=${() => openDay(d)}
-                @keydown=${(k: KeyboardEvent) => {
-                  if (k.key === "Enter" || k.key === " ") {
-                    k.preventDefault();
-                    openDay(d);
-                  }
-                }}
+                @keydown=${split ? nothing : onDayKey}
               >
                 <span class="date-main"
-                  ><span class="sr">${this._dateLabel(dateFor(d))}:</span> ${
-                    month
-                      ? html`<span class="month-date">
-                          <b>${short[(dateFor(d).getDay() - this._firstDayJs + 7) % 7]}</b>
-                          <span
-                            >${toLocalDate(dateFor(d)).slice(8)}.${toLocalDate(dateFor(d)).slice(5, 7)}.</span
-                          >
-                        </span>`
-                      : this._config.week_dates
-                        ? html`<span class="wdname" aria-hidden="true"
-                            ><b>${short[d]}</b><small>${dayMonth.format(dateFor(d))}</small></span
-                          >`
-                        : html`<b>${short[d]}</b>`
+                  >${
+                    split
+                      ? html`<span class="date-open" role="button" tabindex="0" @keydown=${onDayKey}
+                          >${dayName}</span
+                        >`
+                      : dayName
                   }${this._weatherChip(dateFor(d), "short")}
                   ${family.length ? html`<span class="date-family">${family.map((event) => this._familyChip(event, dateFor(d)))}</span>` : nothing}</span
                 >
@@ -4761,7 +4802,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                   ${this._weatherChip(date, "icon")}
                 </div>
                 <div class="mchips">
-                  ${this._familyOn(date).map((r) => this._familyChip(r, date))}
+                  ${this._familyOn(date).map((r) => this._familyChip(r, date, true))}
                   ${items.slice(0, maxChips).map((e) => {
                     const col = this._eventColor(e);
                     const tent = this._isTentative(e);
@@ -5955,8 +5996,17 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   }
 
   private _openEvent(e: BoardEvent): void {
+    this._openRaw(e.ref);
+  }
+
+  /** A tap on a date marker or family chip: its event, not the day behind it. */
+  private _tapEvent(e: Event, raw: RawEvent): void {
+    e.stopPropagation();
+    this._openRaw(raw);
+  }
+
+  private _openRaw(raw: RawEvent): void {
     this._qr = undefined;
-    const raw: RawEvent = e.ref;
     if (raw.private) return; // nothing to show, and editing would overwrite the real title
     const cal = raw.calendar;
     const canUpdate = this._canUpdate(cal) && !!raw.uid;
@@ -5982,7 +6032,64 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       start: raw.allDay ? toLocalDate(raw.start) : toLocalInput(raw.start),
       // all-day end is exclusive in HA; show the inclusive last day to the user
       end: raw.allDay ? toLocalDate(addDays(raw.end, -1)) : toLocalInput(raw.end),
+      original: raw,
     };
+    if (this._dialog.recurring && (canUpdate || canDelete)) void this._loadSeries(raw);
+  }
+
+  /** Find the beginning of the open event's series, so it can be changed as a whole. */
+  private async _loadSeries(raw: RawEvent): Promise<void> {
+    try {
+      // occurrences start with the series, so an early lower bound costs nothing;
+      // two years on, a yearly event has shown itself again
+      const from = encodeURIComponent("1600-01-01T00:00:00.000Z");
+      const to = encodeURIComponent(addDays(raw.start, 800).toISOString());
+      const items = await this.hass.callApi<any[]>(
+        "GET",
+        `calendars/${raw.calendar}?start=${from}&end=${to}`,
+      );
+      const series = seriesOf(items ?? [], raw.uid!);
+      const d = this._dialog;
+      if (!series || !d || d.original !== raw) return;
+      this._dialog = {
+        ...d,
+        series,
+        // a birthday is changed for every year, unless another choice was made already
+        recurrenceRange: series.yearly && !d.recurrenceRange ? "ALL" : d.recurrenceRange,
+      };
+    } catch (_e) {
+      // without its beginning the series is simply not offered as a whole
+    }
+  }
+
+  /** The dialog's start and end as moments; an all-day end is exclusive, as in HA. */
+  private _dialogTimes(d: DialogState): { start: Date; end: Date } {
+    return d.allDay
+      ? { start: new Date(`${d.start}T00:00:00`), end: addDays(new Date(`${d.end}T00:00:00`), 1) }
+      : { start: new Date(d.start), end: new Date(d.end) };
+  }
+
+  /** Point the payload at the beginning of the series; false if the edit cannot apply to all of it. */
+  private _applyToSeries(d: DialogState, event: Record<string, string>): boolean {
+    const raw = d.original;
+    if (!d.series || !raw || raw.allDay !== d.allDay) return false;
+    // compare what the form can hold: whole minutes
+    const minute = (date: Date) => new Date(Math.floor(date.getTime() / 60000) * 60000);
+    const shifted = shiftSeries(
+      d.series,
+      { start: minute(raw.start), end: minute(raw.end) },
+      this._dialogTimes(d),
+    );
+    if (!shifted) return false;
+    const day = (date: Date) =>
+      [
+        String(date.getFullYear()).padStart(4, "0"),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0"),
+      ].join("-");
+    event.dtstart = d.allDay ? day(shifted.start) : shifted.start.toISOString();
+    event.dtend = d.allDay ? day(shifted.end) : shifted.end.toISOString();
+    return true;
   }
 
   private _dlgField<K extends keyof DialogState>(key: K, value: DialogState[K]): void {
@@ -6017,6 +6124,9 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     const ev: Record<string, string> = { summary: d.summary.trim() || this._t("default_title") };
     if (d.location.trim()) ev.location = d.location.trim();
     if (d.description.trim()) ev.description = d.description.trim();
+    // a field left out keeps its old value, so one that was emptied has to say so
+    if (!d.location.trim() && d.original?.location) ev.location = "";
+    if (!d.description.trim() && d.original?.description) ev.description = "";
     if (d.allDay) {
       const endExcl = new Date(`${d.end}T00:00:00`);
       endExcl.setDate(endExcl.getDate() + 1); // end date is exclusive
@@ -6067,6 +6177,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       !e.allDay &&
       !e.ref.private &&
       !e.ref.rrule &&
+      !e.ref.recurrence_id &&
       !!e.ref.uid &&
       this._canUpdate(e.ref.calendar) &&
       !e.continuesBefore &&
@@ -6125,7 +6236,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     this._drag = { ...drag, busy: true };
     try {
       const event: Record<string, string> = {
-        summary: raw.summary,
+        summary: raw.source ?? raw.summary, // the real title, as in the dialog
         dtstart: start.toISOString(),
         dtend: end.toISOString(),
       };
@@ -6162,6 +6273,18 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       if (d.mode === "create") {
         event.summary = this._withFlag(d.personIdx, d.calendar, event.summary);
         await this.hass.callWS({ type: "calendar/event/create", entity_id: d.calendar, event });
+      } else if (d.recurring && d.recurrenceRange === "ALL") {
+        if (!this._applyToSeries(d, event)) {
+          this._dialog = { ...d, busy: false, error: this._t("err_series_day") };
+          return;
+        }
+        // no recurrence_id: the change is for the series itself
+        await this.hass.callWS({
+          type: "calendar/event/update",
+          entity_id: d.calendar,
+          uid: d.uid,
+          event,
+        });
       } else {
         await this.hass.callWS({
           type: "calendar/event/update",
@@ -6189,8 +6312,12 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         type: "calendar/event/delete",
         entity_id: d.calendar,
         uid: d.uid,
-        recurrence_id: d.recurrence_id,
-        recurrence_range: d.recurring ? d.recurrenceRange : "",
+        ...(d.recurring && d.recurrenceRange === "ALL"
+          ? {}
+          : {
+              recurrence_id: d.recurrence_id,
+              recurrence_range: d.recurring ? d.recurrenceRange : "",
+            }),
       });
       this._dialog = undefined;
       this._haptic("success");
@@ -6378,7 +6505,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                     <input
                       type="radio"
                       name="recur"
-                      ?checked=${d.recurrenceRange === ""}
+                      .checked=${d.recurrenceRange === ""}
                       @change=${() => this._dlgField("recurrenceRange", "")}
                     />
                     <span>${this._t("recur_this")}</span>
@@ -6387,11 +6514,24 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                     <input
                       type="radio"
                       name="recur"
-                      ?checked=${d.recurrenceRange === "THISANDFUTURE"}
+                      .checked=${d.recurrenceRange === "THISANDFUTURE"}
                       @change=${() => this._dlgField("recurrenceRange", "THISANDFUTURE")}
                     />
                     <span>${this._t("recur_future")}</span>
                   </label>
+                  ${
+                    d.series
+                      ? html`<label class="recur-opt">
+                          <input
+                            type="radio"
+                            name="recur"
+                            .checked=${d.recurrenceRange === "ALL"}
+                            @change=${() => this._dlgField("recurrenceRange", "ALL")}
+                          />
+                          <span>${this._t("recur_all")}</span>
+                        </label>`
+                      : nothing
+                  }
                 </div>`
               : nothing
           }
@@ -6403,7 +6543,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
             ${
               d.mode === "edit" && d.canDelete
                 ? html`<button class="danger" ?disabled=${d.busy} @click=${this._deleteDialog}>
-                    ${this._t("delete")}
+                    ${this._t(d.recurring && d.recurrenceRange === "ALL" ? "delete_series" : "delete")}
                   </button>`
                 : nothing
             }
@@ -8885,6 +9025,36 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     .famchip b {
       font-weight: 700;
       font-variant-numeric: tabular-nums;
+    }
+    button.famchip {
+      font-family: inherit;
+      text-align: left;
+    }
+    :where(button.date-marker-text, button.date-marker-chip) {
+      width: 100%;
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      line-height: 1.3;
+      text-align: inherit;
+    }
+    .tap {
+      cursor: pointer;
+    }
+    .date-open {
+      display: flex;
+      flex-direction: column;
+      align-items: inherit;
+      max-width: 100%;
+    }
+    .date-open:focus-visible,
+    .date-markers button:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: -2px;
     }
     .famtext {
       overflow: hidden;

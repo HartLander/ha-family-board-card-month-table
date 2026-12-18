@@ -593,6 +593,10 @@ What that can never catch is **layout**: happy-dom computes no geometry. For tha
 
 In the day view, clicking an empty spot in a person's column opens the create dialog (the time is taken from the click position); clicking an event opens it for editing/deleting. Whether that is possible depends on the calendar: the card reads `supported_features` of the respective `calendar.*` entity and hides write actions when the calendar does not support them. Internally the WebSocket commands `calendar/event/create|update|delete` are used (the same ones the native HA calendar panel uses).
 
+Events of shared family calendars and the date markers of the month table (`text` and `chip`) open the same dialog when tapped; events of `private` calendars stay closed. With `month_table_marker_mode: indicator` there is no label to tap. In low rows the label may be clipped away; `month_table_marker_grow: true` keeps it visible and tappable.
+
+For a repeating event the dialog offers **This event only**, **This and following** and **The whole series**. The whole series is preselected for yearly events such as birthdays. The card looks up the first occurrence and changes the series from there, so earlier years stay. Only yearly series can move to another day as a whole; for the others, title, time, place and note can change. If the beginning of a series cannot be found, the choice is not offered. Some calendars accept only part of these changes; the dialog then shows their message.
+
 ## Roadmap
 
 - [x] Create/edit/delete events, only for writable calendars

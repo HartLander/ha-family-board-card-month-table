@@ -4152,3 +4152,160 @@ describe("look: style, palette and colours", () => {
     expect(el.style.getPropertyValue("--card-background-color")).toBe("");
   });
 });
+
+describe("editing markers, family events and whole series", () => {
+  const year = (y: number, month = "12-18", next = "12-19") => ({
+    uid: "oma",
+    recurrence_id: `${y}-${month}`,
+    summary: "Geburtstag Oma",
+    description: "Kuchen",
+    start: { date: `${y}-${month}` },
+    end: { date: `${y}-${next}` },
+  });
+  const birthdays = [1946, 2025, 2026, 2027].map((y) => year(y));
+  const cfg: Partial<FamilyBoardConfig> = {
+    view: "month_table",
+    views: ["month_table", "day"],
+    persons: [{ name: "Anna", calendar: "calendar.anna" }],
+    month_table_marker_calendars: ["calendar.geb"],
+  };
+  const opts = (geb: unknown[] = birthdays) => ({
+    now: "2026-12-01T10:00:00",
+    calendars: { "calendar.anna": [], "calendar.geb": geb },
+    writable: ["calendar.geb"],
+  });
+  type Mounted = Awaited<ReturnType<typeof mount>>;
+  const settle = async (m: Mounted) => {
+    for (let i = 0; i < 8; i++) {
+      await vi.advanceTimersByTimeAsync(0);
+      await m.el.updateComplete;
+    }
+  };
+  const tap = async (m: Mounted, sel: string) => {
+    m.root.querySelector<HTMLElement>(sel)!.click();
+    await settle(m);
+  };
+  const type = async (m: Mounted, sel: string, value: string) => {
+    const field = m.root.querySelector<HTMLInputElement>(sel)!;
+    field.value = value;
+    field.dispatchEvent(new Event("input"));
+    await settle(m);
+  };
+  const writes = (m: Mounted) =>
+    m.wsCalls.filter((c) => String(c.type).startsWith("calendar/event/"));
+  const scopes = (m: Mounted) =>
+    m.all(".recur-opt").map((o) => {
+      const on = o.querySelector("input")!.checked ? "*" : "";
+      return on + o.textContent!.trim();
+    });
+
+  it("opens a date marker instead of the day, with the whole yearly series chosen", async () => {
+    const m = await mount(cfg, opts());
+    await tap(m, "button.date-marker-text");
+    expect(m.root.querySelector(".dialog")).not.toBeNull();
+    expect(m.root.querySelector(".month-table")).not.toBeNull();
+    expect(scopes(m)).toEqual(["Nur dieser Termin", "Dieser und folgende", "*Ganze Serie"]);
+    expect(m.root.querySelector(".danger")?.textContent?.trim()).toBe("Ganze Serie löschen");
+  });
+
+  it("renames every year and keeps the year the series began", async () => {
+    const m = await mount(cfg, opts());
+    await tap(m, "button.date-marker-text");
+    await type(m, '.dialog input[type="text"]', "Geburtstag Oma Muster");
+    await tap(m, ".dialog .primary");
+    expect(writes(m)).toEqual([
+      {
+        type: "calendar/event/update",
+        entity_id: "calendar.geb",
+        uid: "oma",
+        event: {
+          summary: "Geburtstag Oma Muster",
+          description: "Kuchen",
+          dtstart: "1946-12-18",
+          dtend: "1946-12-19",
+        },
+      },
+    ]);
+    expect(m.root.querySelector(".dialog")).toBeNull();
+  });
+
+  it("moves a birthday by a day in every year", async () => {
+    const m = await mount(cfg, opts());
+    await tap(m, "button.date-marker-text");
+    const dates = () => m.root.querySelectorAll<HTMLInputElement>('.dialog input[type="date"]');
+    for (const i of [0, 1]) {
+      dates()[i].value = "2026-12-19";
+      dates()[i].dispatchEvent(new Event("input"));
+      await settle(m);
+    }
+    await tap(m, ".dialog .primary");
+    expect(writes(m)[0].event).toMatchObject({ dtstart: "1946-12-19", dtend: "1946-12-20" });
+  });
+
+  it("deletes the whole series, or one occurrence when that is chosen", async () => {
+    const whole = await mount(cfg, opts());
+    await tap(whole, "button.date-marker-text");
+    await tap(whole, ".dialog .danger");
+    expect(writes(whole)).toEqual([
+      { type: "calendar/event/delete", entity_id: "calendar.geb", uid: "oma" },
+    ]);
+    const one = await mount(cfg, opts());
+    await tap(one, "button.date-marker-text");
+    one.root.querySelectorAll(".recur-opt input")[0].dispatchEvent(new Event("change"));
+    await settle(one);
+    expect(one.root.querySelector(".danger")?.textContent?.trim()).toBe("Löschen");
+    await tap(one, ".dialog .danger");
+    expect(writes(one)[0]).toMatchObject({ recurrence_id: "2026-12-18", recurrence_range: "" });
+  });
+
+  it("does not preselect a weekly series and refuses to move its day", async () => {
+    const weekly = ["04", "11", "18"].map((d) => ({
+      ...year(2026, `12-${d}`, `12-${String(Number(d) + 1).padStart(2, "0")}`),
+    }));
+    const m = await mount(cfg, opts(weekly));
+    await tap(m, "button.date-marker-text");
+    expect(scopes(m)[0]).toBe("*Nur dieser Termin");
+    m.root.querySelectorAll(".recur-opt input")[2].dispatchEvent(new Event("change"));
+    await settle(m);
+    await type(m, '.dialog input[type="date"]', "2026-12-03");
+    await tap(m, ".dialog .primary");
+    expect(writes(m)).toEqual([]);
+    expect(m.root.querySelector(".dlg-error")?.textContent).toContain("nur jährliche Termine");
+  });
+
+  it("says so when a note was emptied", async () => {
+    const m = await mount(cfg, opts());
+    await tap(m, "button.date-marker-text");
+    await type(m, ".dialog textarea", "");
+    await tap(m, ".dialog .primary");
+    expect(writes(m)[0].event).toMatchObject({ description: "" });
+    expect(writes(m)[0].event).not.toHaveProperty("location");
+  });
+
+  it("opens family events, but no private ones", async () => {
+    const family = { ...cfg, month_table_marker_calendars: [], family_calendars: "calendar.geb" };
+    const m = await mount(family, opts());
+    await tap(m, ".wday button.famchip");
+    expect(m.root.querySelector(".dialog")).not.toBeNull();
+    const closed = await mount(
+      { ...cfg, calendars: { "calendar.geb": { private: true } } },
+      opts(),
+    );
+    expect(closed.root.querySelector("button.date-marker-text")).toBeNull();
+    expect(closed.root.querySelector(".date-marker-text")).not.toBeNull();
+  });
+
+  it("puts no button inside a button and still opens the day", async () => {
+    const m = await mount(cfg, opts());
+    expect(m.root.querySelector('[role="button"] button, button button')).toBeNull();
+    const marked = m.all(".wday")[17];
+    expect(marked.hasAttribute("role")).toBe(false);
+    expect(m.all(".wday")[0].getAttribute("role")).toBe("button");
+    marked
+      .querySelector(".date-open")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle(m);
+    expect(m.root.querySelector(".month-table")).toBeNull();
+    expect(m.root.querySelector(".dialog")).toBeNull();
+  });
+});

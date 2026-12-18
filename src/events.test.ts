@@ -12,6 +12,8 @@ import {
   buildRrule,
   daysBetween,
   liveToApiEvent,
+  seriesOf,
+  shiftSeries,
   detectDayAlerts,
   detectLate,
   birthdayAge,
@@ -1026,5 +1028,100 @@ describe("Mealie answers", () => {
     };
     expect(mealieIngredients(recipe)).toEqual(["Linsen", "2 Karotten", "1 Prise Salz"]);
     expect(mealieIngredients({})).toEqual([]);
+  });
+});
+
+describe("changing a whole series", () => {
+  const day = (uid: string, from: string, to: string, recurrence_id?: string) => ({
+    uid,
+    summary: "Oma",
+    recurrence_id,
+    start: { date: from },
+    end: { date: to },
+  });
+  const d = (s: string) => new Date(`${s}T00:00:00`);
+
+  it("finds the beginning among other events and recognises yearly series", () => {
+    const items = [
+      day("oma", "1948-12-18", "1948-12-19"),
+      day("other", "1940-01-01", "1940-01-02"),
+      day("oma", "1947-12-18", "1947-12-19"),
+      day("oma", "1946-12-18", "1946-12-19", "1946-12-18"),
+    ];
+    expect(seriesOf(items, "oma")).toEqual({
+      start: d("1946-12-18"),
+      end: d("1946-12-19"),
+      yearly: true,
+    });
+    expect(seriesOf(items, "nobody")).toBeNull();
+  });
+
+  it("takes a leap-day birthday as yearly, a weekly or single event not", () => {
+    const leap = ["2016", "2020", "2024"].map((y) => day("x", `${y}-02-29`, `${y}-03-01`));
+    expect(seriesOf(leap, "x")?.yearly).toBe(true);
+    const weekly = [day("x", "2026-12-04", "2026-12-05"), day("x", "2026-12-11", "2026-12-12")];
+    expect(seriesOf(weekly, "x")?.yearly).toBe(false);
+    expect(seriesOf(weekly.slice(0, 1), "x")?.yearly).toBe(false);
+  });
+
+  it("does not trust a first occurrence that was moved", () => {
+    expect(seriesOf([day("x", "2026-12-05", "2026-12-06", "20261204")], "x")).toBeNull();
+    expect(seriesOf([day("x", "2026-12-05", "2026-12-06", "20261205")], "x")).not.toBeNull();
+    const timed = (recurrence_id: string) => [
+      {
+        uid: "x",
+        recurrence_id,
+        start: { dateTime: "2026-12-05T00:30:00+01:00" },
+        end: { dateTime: "2026-12-05T01:30:00+01:00" },
+      },
+    ];
+    // the same moment, written in UTC (still the day before there)
+    expect(seriesOf(timed("2026-12-04 23:30:00+00:00"), "x")).not.toBeNull();
+    expect(seriesOf(timed("20261204T233000Z"), "x")).not.toBeNull();
+    expect(seriesOf(timed("2026-12-03 23:30:00+00:00"), "x")).toBeNull();
+  });
+
+  it("keeps the beginning when only the title changes", () => {
+    const series = { start: d("1946-12-18"), end: d("1946-12-19"), yearly: true };
+    const same = { start: d("2026-12-18"), end: d("2026-12-19") };
+    expect(shiftSeries(series, same, same)).toEqual({ start: series.start, end: series.end });
+  });
+
+  it("moves a yearly series by date, also across the end of February and the year", () => {
+    const move = (first: string, from: string, to: string) =>
+      shiftSeries(
+        { start: d(first), end: addDays(d(first), 1), yearly: true },
+        { start: d(from), end: addDays(d(from), 1) },
+        { start: d(to), end: addDays(d(to), 1) },
+      );
+    // 1948 was a leap year: a plain "one day earlier" would give 29 February
+    expect(move("1948-03-01", "2026-03-01", "2026-02-28")).toEqual({
+      start: d("1948-02-28"),
+      end: d("1948-02-29"),
+    });
+    expect(move("1946-12-31", "2026-12-31", "2027-01-01")?.start).toEqual(d("1947-01-01"));
+    expect(move("1947-03-01", "2028-03-01", "2028-02-29")).toBeNull();
+  });
+
+  it("changes the time of a weekly series across a clock change, but not its day", () => {
+    const at = (s: string) => new Date(s);
+    const series = {
+      start: at("2026-07-03T10:00:00"),
+      end: at("2026-07-03T11:00:00"),
+      yearly: false,
+    };
+    const from = { start: at("2026-12-18T10:00:00"), end: at("2026-12-18T11:00:00") };
+    expect(
+      shiftSeries(series, from, {
+        start: at("2026-12-18T09:30:00"),
+        end: at("2026-12-18T12:00:00"),
+      }),
+    ).toEqual({ start: at("2026-07-03T09:30:00"), end: at("2026-07-03T12:00:00") });
+    expect(
+      shiftSeries(series, from, {
+        start: at("2026-12-19T10:00:00"),
+        end: at("2026-12-19T11:00:00"),
+      }),
+    ).toBeNull();
   });
 });

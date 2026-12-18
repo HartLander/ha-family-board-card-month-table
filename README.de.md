@@ -595,6 +595,10 @@ Was dabei grundsätzlich nicht auffallen kann, ist **Layout**: happy-dom rechnet
 
 In der Tagesansicht eine freie Stelle in der Personenspalte anklicken öffnet den Dialog zum Anlegen (die Uhrzeit wird aus der Klick-Position übernommen); ein Klick auf einen Termin öffnet ihn zum Bearbeiten/Löschen. Ob das möglich ist, hängt vom Kalender ab: Die Karte liest `supported_features` der jeweiligen `calendar.*`-Entität und blendet Schreibaktionen aus, wenn der Kalender sie nicht unterstützt. Intern werden die WebSocket-Kommandos `calendar/event/create|update|delete` genutzt (dieselben wie die native HA-Kalenderoberfläche).
 
+Termine gemeinsamer Familienkalender und die Datumsmarkierungen der Monatstabelle (`text` und `chip`) öffnen beim Antippen denselben Dialog; Termine aus Kalendern mit `private` bleiben geschlossen. Bei `month_table_marker_mode: indicator` gibt es keine Beschriftung zum Antippen. In niedrigen Zeilen kann die Beschriftung abgeschnitten sein; mit `month_table_marker_grow: true` bleibt sie sichtbar und antippbar.
+
+Bei wiederkehrenden Terminen bietet der Dialog **Nur dieser Termin**, **Dieser und folgende** und **Ganze Serie**. Bei jährlichen Terminen wie Geburtstagen ist die ganze Serie vorausgewählt. Die Karte sucht den ersten Termin und ändert die Serie von dort aus, frühere Jahre bleiben also erhalten. Nur jährliche Serien lassen sich als Ganzes auf einen anderen Tag verschieben; bei den übrigen sind Titel, Uhrzeit, Ort und Notiz änderbar. Lässt sich der Beginn einer Serie nicht finden, fehlt diese Auswahl. Manche Kalender nehmen nur einen Teil dieser Änderungen an; der Dialog zeigt dann deren Meldung.
+
 ## Roadmap
 
 - [x] Termine anlegen/bearbeiten/löschen, nur bei schreibbaren Kalendern

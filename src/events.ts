@@ -74,6 +74,97 @@ export function buildRrule(freq: RepeatFreq, until: string, allDay: boolean): st
   return rule;
 }
 
+/** A whole recurring series: its very first occurrence and whether it is a yearly one. */
+export interface SeriesInfo {
+  start: Date;
+  end: Date;
+  yearly: boolean;
+}
+
+/** The local day a RECURRENCE-ID stands for, in the notations calendars use, or null. */
+function recurrenceDay(id: string): number | null {
+  const date = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(id);
+  if (date) return new Date(+date[1], +date[2] - 1, +date[3]).getTime();
+  const time =
+    /^(\d{4})-?(\d{2})-?(\d{2})[T ](\d{2}):?(\d{2}):?(\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(
+      id,
+    );
+  if (!time) return null;
+  const [, y, mo, d, h, mi, s, zone] = time;
+  const offset = zone && zone !== "Z" ? zone.replace(/^(...):?/, "$1:") : (zone ?? "");
+  const at = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}${offset}`);
+  if (isNaN(at.getTime())) return null;
+  at.setHours(0, 0, 0, 0);
+  return at.getTime();
+}
+
+/**
+ * The series an event belongs to, from all its occurrences as the calendar API
+ * lists them. Changing a series means changing its first occurrence: sending
+ * the date of the one that was tapped would cut off every earlier year.
+ * Null when the beginning is unknown (nothing found, or the first one was moved).
+ */
+export function seriesOf(items: any[], uid: string): SeriesInfo | null {
+  const all = items
+    .filter((item) => item?.uid === uid)
+    .map((item) => parseRawEvent(item, -1, "", ""))
+    .filter((raw): raw is RawEvent => raw !== null)
+    .sort((a, b) => a.start.getTime() - b.start.getTime());
+  const first = all[0];
+  if (!first) return null;
+  if (first.recurrence_id) {
+    const planned = recurrenceDay(first.recurrence_id);
+    if (planned !== null && planned !== startOfLocalDay(first.start).getTime()) return null;
+  }
+  const yearly =
+    all.length > 1 &&
+    all.every(
+      (raw, i) =>
+        i === 0 ||
+        (daysBetween(all[i - 1].start, raw.start) >= 360 &&
+          raw.start.getMonth() === first.start.getMonth() &&
+          raw.start.getDate() === first.start.getDate()),
+    );
+  return { start: first.start, end: first.end, yearly };
+}
+
+function startOfLocalDay(date: Date): Date {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/**
+ * Carry an edit of one occurrence (`from` -> `to`) over to the beginning of its
+ * series. Null when that is not safely possible: rules such as "every Monday"
+ * name their day themselves, so only yearly series can move to another day.
+ */
+export function shiftSeries(
+  series: SeriesInfo,
+  from: { start: Date; end: Date },
+  to: { start: Date; end: Date },
+): { start: Date; end: Date } | null {
+  if (from.start.getTime() === to.start.getTime() && from.end.getTime() === to.end.getTime()) {
+    return { start: series.start, end: series.end };
+  }
+  const moved = daysBetween(from.start, to.start) !== 0;
+  if (moved && !series.yearly) return null;
+  const start = new Date(series.start);
+  if (moved) {
+    start.setFullYear(
+      series.start.getFullYear() + to.start.getFullYear() - from.start.getFullYear(),
+      to.start.getMonth(),
+      to.start.getDate(),
+    );
+    // 29 February does not exist in the year the series began
+    if (start.getDate() !== to.start.getDate()) return null;
+  }
+  start.setHours(to.start.getHours(), to.start.getMinutes(), 0, 0);
+  const end = addDays(start, daysBetween(to.start, to.end));
+  end.setHours(to.end.getHours(), to.end.getMinutes(), 0, 0);
+  return { start, end };
+}
+
 /**
  * Compute new start/end for a drag (move) or resize gesture.
  * `deltaMin` is the raw dragged offset in minutes; the result snaps to the
