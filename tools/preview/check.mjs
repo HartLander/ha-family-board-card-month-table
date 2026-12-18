@@ -1289,6 +1289,117 @@ for (const [view, dark] of [["day"], ["day", true], ["now"], ["agenda"]]) {
   await page.close();
 }
 
+/* --- companion app: pin board, wall message, presence, message menu ---- */
+for (const [view, dark] of [["now"], ["now", true], ["timeline"], ["day"]]) {
+  const { page, errors } = await open({ view, dark, extra: "&phone=1" });
+  const name = `${view}${dark ? " dunkel" : ""} + Handy`;
+  const found = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+  check(`axe: keine Barrierefreiheits-Fehler (${name})`, found.length === 0, found.join(", "));
+  const sel = ".pin, .wallmsg";
+  const contrast = await axe(
+    page,
+    { include: [{ fromShadowDom: ["family-board-card-month-table", sel] }] },
+    { runOnly: ["color-contrast"] },
+  );
+  check(
+    `Kontrast ausreichend: Pinnwand und Nachricht (${name})`,
+    contrast.length === 0,
+    contrast.join(", "),
+  );
+  check(`keine Konsolenfehler (${name})`, errors.length === 0, errors.join(" | "));
+  await page.close();
+}
+// the day header must line up with the columns below, with or without the message button
+for (const extra of ["", "&phone=1"]) {
+  const { page } = await open({ view: "day", extra });
+  const off = await page.evaluate(() => {
+    const r = document.querySelector("family-board-card-month-table").renderRoot;
+    const heads = [...r.querySelectorAll(".header-row .phead")].map((e) =>
+      e.getBoundingClientRect(),
+    );
+    const cols = [...r.querySelectorAll(".col")].map((e) => e.getBoundingClientRect());
+    return heads.map((h, i) =>
+      Math.round(Math.abs(h.left - cols[i].left) + Math.abs(h.width - cols[i].width)),
+    );
+  });
+  check(
+    `Tageskopf und Spalten bündig${extra ? " (mit Nachrichten-Knopf)" : ""}`,
+    off.length > 0 && off.every((d) => d <= 1),
+    off.join(", "),
+  );
+  await page.close();
+}
+{
+  const { page, errors } = await open({ view: "now", extra: "&phone=1" });
+  await page.evaluate(() =>
+    document.querySelector("family-board-card-month-table").renderRoot.querySelector(".pingbtn").click(),
+  );
+  await page.waitForTimeout(300);
+  const found = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+  check(
+    "axe: keine Barrierefreiheits-Fehler (Nachrichten-Menü)",
+    found.length === 0,
+    found.join(", "),
+  );
+  const fits = await page.evaluate(() => {
+    const m = document.querySelector("family-board-card-month-table").renderRoot.querySelector(".pingmenu");
+    const b = m.getBoundingClientRect();
+    return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight;
+  });
+  check("Nachrichten-Menü passt auf den Schirm", fits);
+  check("keine Konsolenfehler (Nachrichten-Menü)", errors.length === 0, errors.join(" | "));
+  await page.close();
+}
+
+/* --- every ready-made style: clean structure, readable event text ------ */
+// the clear style follows Home Assistant's dark mode itself: every view, both modes;
+// a Home Assistant theme picked with ha_theme goes through the same checks
+const LOOKS = [
+  ...["planner", "blueprint", "aurora", "concrete", "night", "contrast"].map((s) => [
+    s,
+    `&style=${s}`,
+    ["day", "week"],
+  ]),
+  ["clear", "&style=clear", ["now", "day", "timeline", "week", "month", "agenda"]],
+  ["ha_theme Sunset", "&theme=Sunset", ["day", "week"]],
+  // the classic look in the views the loop above does not cover
+  ["classic", "", ["now", "timeline", "month", "agenda"]],
+];
+for (const [style, extra, views] of LOOKS) {
+  for (const dark of [false, true]) {
+    for (const view of views) {
+      const { page, errors } = await open({ view, dark, extra });
+      const name = `${style}, ${view}${dark ? ", dunkel" : ""}`;
+      const found = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+      check(
+        `axe: keine Barrierefreiheits-Fehler (Stil ${name})`,
+        found.length === 0,
+        found.join(", "),
+      );
+      const sel = {
+        day: ".event:not(.past) .etitle, .event:not(.past) .etime",
+        week: ".wchip:not(.past)",
+        now: ".nrow",
+        timeline: ".tlbar:not(.past)",
+        month: ".mchip:not(.past)",
+        agenda: ".agenda-row:not(.past), .agenda-date",
+      }[view];
+      const contrast = await axe(
+        page,
+        { include: [{ fromShadowDom: ["family-board-card-month-table", sel] }] },
+        { runOnly: ["color-contrast"] },
+      );
+      check(
+        `Kontrast ausreichend: Termine (Stil ${name})`,
+        contrast.length === 0,
+        contrast.join(", "),
+      );
+      check(`keine Konsolenfehler (Stil ${name})`, errors.length === 0, errors.join(" | "));
+      await page.close();
+    }
+  }
+}
+
 /* --- contrast of the card's own small texts on tinted event blocks --- */
 for (const dark of [false, true]) {
   for (const [view, sel] of [
@@ -1379,6 +1490,316 @@ for (const [view, width] of [
     return el.scrollWidth - el.clientWidth;
   });
   check(`${view} läuft bei ${width}px nicht seitlich aus`, bleed <= 0, `${bleed}px`);
+  await page.close();
+}
+
+/* --- search: open, type, read the count, close with Escape ----------- */
+for (const [dark, width] of [
+  [false, 1400],
+  [true, 1400],
+  [false, 400],
+]) {
+  const name = `${width}px${dark ? ", dunkel" : ""}`;
+  const { page, errors } = await open({ view: "agenda", dark, width, extra: "&search=1" });
+  const shadow = (sel) =>
+    page.evaluateHandle(
+      (s) => document.querySelector("family-board-card-month-table").shadowRoot.querySelector(s),
+      sel,
+    );
+  await (await shadow(".searchbtn")).asElement().click();
+  await page.waitForTimeout(100);
+  const focused = await page.evaluate(
+    () => document.querySelector("family-board-card-month-table").shadowRoot.activeElement?.tagName,
+  );
+  check(`Suche: Eingabefeld hat den Fokus (${name})`, focused === "INPUT", focused);
+  await page.keyboard.type("schule");
+  await page.waitForTimeout(100);
+  const r = await page.evaluate(() => {
+    const root = document.querySelector("family-board-card-month-table").shadowRoot;
+    return {
+      rows: root.querySelectorAll(".agenda-row").length,
+      count: root.querySelector(".searchcount")?.textContent?.trim(),
+    };
+  });
+  check(
+    `Suche: findet nur Passendes (${name})`,
+    r.rows >= 1 && /Treffer/.test(r.count ?? ""),
+    JSON.stringify(r),
+  );
+  const found = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+  check(`axe: Suche ohne Barrierefreiheits-Fehler (${name})`, found.length === 0, found.join(", "));
+  const contrast = await axe(
+    page,
+    { include: [{ fromShadowDom: ["family-board-card-month-table", ".searchbar"] }] },
+    { runOnly: ["color-contrast"] },
+  );
+  check(`Kontrast ausreichend: Suchleiste (${name})`, contrast.length === 0, contrast.join(", "));
+  const bleed = await page.evaluate(() => {
+    const el = document.querySelector("family-board-card-month-table");
+    return el.scrollWidth - el.clientWidth;
+  });
+  check(`Suche läuft bei ${width}px nicht seitlich aus`, bleed <= 0, `${bleed}px`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  const after = await page.evaluate(() => {
+    const root = document.querySelector("family-board-card-month-table").shadowRoot;
+    return {
+      bar: !!root.querySelector(".searchbar"),
+      rows: root.querySelectorAll(".agenda-row").length,
+    };
+  });
+  check(
+    `Suche: Escape schließt und zeigt wieder alles (${name})`,
+    !after.bar && after.rows > r.rows,
+    JSON.stringify(after),
+  );
+  check(`keine Konsolenfehler (Suche, ${name})`, errors.length === 0, errors.join(" | "));
+  await page.close();
+}
+
+/* --- tasks: check off on the board, undo, overdue counter ------------- */
+for (const [view, dark, width] of [
+  ["day", false, 1400],
+  ["day", true, 1400],
+  ["agenda", false, 400],
+]) {
+  const name = `${view}, ${width}px${dark ? ", dunkel" : ""}`;
+  const { page, errors } = await open({ view, dark, width, extra: "&tasks=1" });
+  const state = () =>
+    page.evaluate(() => {
+      const r = document.querySelector("family-board-card-month-table").shadowRoot;
+      return {
+        boxes: r.querySelectorAll(".taskchip .taskbox.check, .agenda-row .taskbox.check").length,
+        pill: r.querySelector(".overdue-pill")?.textContent?.trim() ?? "",
+        toast: r.querySelector(".toast")?.textContent?.trim() ?? "",
+      };
+    });
+  const before = await state();
+  check(
+    `Aufgaben: Kästchen und Zähler da (${name})`,
+    before.boxes === 4 && /1 überfällig/.test(before.pill),
+    JSON.stringify(before),
+  );
+  const found = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+  check(
+    `axe: Aufgaben ohne Barrierefreiheits-Fehler (${name})`,
+    found.length === 0,
+    found.join(", "),
+  );
+  const contrast = await axe(
+    page,
+    { include: [{ fromShadowDom: ["family-board-card-month-table", ".overdue-pill"] }] },
+    { runOnly: ["color-contrast"] },
+  );
+  check(
+    `Kontrast ausreichend: Zähler überfällig (${name})`,
+    contrast.length === 0,
+    contrast.join(", "),
+  );
+  // keyboard: Tab onto the first box, Space checks it off
+  await page.evaluate(() =>
+    document.querySelector("family-board-card-month-table").shadowRoot.querySelector(".taskbox.check").focus(),
+  );
+  await page.keyboard.press("Space");
+  await page.waitForTimeout(150);
+  const after = await state();
+  check(
+    `Aufgaben: Leertaste hakt ab, Toast bietet Rückgängig (${name})`,
+    after.boxes === 3 && /Rückgängig/.test(after.toast),
+    JSON.stringify(after),
+  );
+  const box = await page.evaluate(() => {
+    const b = document
+      .querySelector("family-board-card-month-table")
+      .shadowRoot.querySelector(".taskbox.check");
+    const r = b.getBoundingClientRect();
+    return Math.round(Math.min(r.width, r.height));
+  });
+  check(`Aufgaben: Kästchen groß genug zum Tippen (${name})`, box >= 18, `${box}px`);
+  const bleed = await page.evaluate(() => {
+    const el = document.querySelector("family-board-card-month-table");
+    return el.scrollWidth - el.clientWidth;
+  });
+  check(`Aufgaben laufen bei ${width}px nicht seitlich aus`, bleed <= 0, `${bleed}px`);
+  check(`keine Konsolenfehler (Aufgaben, ${name})`, errors.length === 0, errors.join(" | "));
+  await page.close();
+}
+
+/* --- simple mode -------------------------------------------------------- */
+for (const [view, dark, width] of [
+  ["day", false, 1400],
+  ["day", true, 1400],
+  ["tasks", false, 400],
+]) {
+  const name = `${view}, ${width}px${dark ? ", dunkel" : ""}`;
+  const { page, errors } = await open({
+    view,
+    dark,
+    width,
+    writable: true,
+    extra: "&tasks=1&simple=1",
+  });
+  const r = await page.evaluate(() => {
+    const root = document.querySelector("family-board-card-month-table").shadowRoot;
+    return {
+      tabs: [...root.querySelectorAll(".switch button")].map((b) => b.textContent.trim()),
+      edit: !!root.querySelector(".event.draggable, .quickbtn"),
+      boxes: root.querySelectorAll(".taskbox.check").length,
+    };
+  });
+  check(
+    `Einfacher Modus: ruhige Ansichten, nichts bearbeitbar, Kästchen da (${name})`,
+    r.tabs.join() === "Jetzt,Tag,Aufgaben" && !r.edit && r.boxes > 0,
+    JSON.stringify(r),
+  );
+  const found = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+  check(`axe: einfacher Modus ohne Fehler (${name})`, found.length === 0, found.join(", "));
+  const bleed = await page.evaluate(() => {
+    const el = document.querySelector("family-board-card-month-table");
+    return el.scrollWidth - el.clientWidth;
+  });
+  check(`Einfacher Modus läuft bei ${width}px nicht seitlich aus`, bleed <= 0, `${bleed}px`);
+  check(`keine Konsolenfehler (einfacher Modus, ${name})`, errors.length === 0, errors.join(" | "));
+  await page.close();
+}
+
+/* --- tasks view ------------------------------------------------------- */
+for (const [dark, width] of [
+  [false, 1400],
+  [true, 1400],
+  [false, 400],
+]) {
+  const name = `${width}px${dark ? ", dunkel" : ""}`;
+  const { page, errors } = await open({ view: "tasks", dark, width, extra: "&tasks=1" });
+  const r = await page.evaluate(() => {
+    const root = document.querySelector("family-board-card-month-table").shadowRoot;
+    return {
+      cols: root.querySelectorAll(".tcol").length,
+      items: root.querySelectorAll(".titem").length,
+    };
+  });
+  check(
+    `Aufgaben-Ansicht: Spalten und Aufgaben (${name})`,
+    r.cols === 2 && r.items === 4,
+    JSON.stringify(r),
+  );
+  const found = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+  check(`axe: Aufgaben-Ansicht ohne Fehler (${name})`, found.length === 0, found.join(", "));
+  const contrast = await axe(
+    page,
+    { include: [{ fromShadowDom: ["family-board-card-month-table", ".tasksview"] }] },
+    { runOnly: ["color-contrast"] },
+  );
+  check(
+    `Kontrast ausreichend: Aufgaben-Ansicht (${name})`,
+    contrast.length === 0,
+    contrast.join(", "),
+  );
+  const bleed = await page.evaluate(() => {
+    const el = document.querySelector("family-board-card-month-table");
+    return el.scrollWidth - el.clientWidth;
+  });
+  check(`Aufgaben-Ansicht läuft bei ${width}px nicht seitlich aus`, bleed <= 0, `${bleed}px`);
+  check(
+    `keine Konsolenfehler (Aufgaben-Ansicht, ${name})`,
+    errors.length === 0,
+    errors.join(" | "),
+  );
+  await page.close();
+}
+
+/* --- lists, meal plan and quick add (day view, writable) ------------- */
+for (const [dark, width] of [
+  [false, 1400],
+  [true, 1400],
+  [false, 400],
+]) {
+  const name = `${width}px${dark ? ", dunkel" : ""}`;
+  const { page, errors } = await open({
+    view: "day",
+    dark,
+    width,
+    writable: true,
+    extra: "&tasks=1",
+  });
+  const root = (fn) => page.evaluate(fn);
+  const lists = await root(
+    () => document.querySelector("family-board-card-month-table").shadowRoot.querySelectorAll(".list").length,
+  );
+  check(`Listen nebeneinander da (${name})`, lists === 2, String(lists));
+  const contrastL = await axe(
+    page,
+    { include: [{ fromShadowDom: ["family-board-card-month-table", ".lists"] }] },
+    { runOnly: ["color-contrast"] },
+  );
+  check(`Kontrast ausreichend: Listen (${name})`, contrastL.length === 0, contrastL.join(", "));
+  // meal dialog
+  await root(() =>
+    document
+      .querySelector("family-board-card-month-table")
+      .shadowRoot.querySelector("button.famchip.meal")
+      .click(),
+  );
+  await page.waitForTimeout(150);
+  const meal = await root(() => {
+    const r = document.querySelector("family-board-card-month-table").shadowRoot;
+    return {
+      items: r.querySelectorAll(".mealing li").length,
+      shop: !!r.querySelector(".mealshop"),
+    };
+  });
+  check(
+    `Essen: Zutaten und Einkaufsknopf (${name})`,
+    meal.items === 3 && meal.shop,
+    JSON.stringify(meal),
+  );
+  const foundM = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+  check(`axe: Essens-Dialog ohne Fehler (${name})`, foundM.length === 0, foundM.join(", "));
+  await page.keyboard.press("Escape");
+  await root(() => {
+    const r = document.querySelector("family-board-card-month-table").shadowRoot;
+    r.querySelector(".mealmenu .pingcancel")?.click();
+  });
+  await page.waitForTimeout(100);
+  // quick add
+  await root(() =>
+    document.querySelector("family-board-card-month-table").shadowRoot.querySelector(".quickbtn").click(),
+  );
+  await page.waitForTimeout(100);
+  await page.keyboard.type("Anna Fußball Samstag 11 Uhr");
+  await page.waitForTimeout(100);
+  const prev = await root(() =>
+    document
+      .querySelector("family-board-card-month-table")
+      .shadowRoot.querySelector(".quickpreview")
+      ?.textContent?.trim(),
+  );
+  check(
+    `Termin per Satz: Vorschau (${name})`,
+    /Anna · .* · 11:00 · Fußball/.test(prev ?? ""),
+    prev,
+  );
+  const foundQ = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+  check(`axe: Satz-Eingabe ohne Fehler (${name})`, foundQ.length === 0, foundQ.join(", "));
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  const dlg = await root(
+    () =>
+      document
+        .querySelector("family-board-card-month-table")
+        .shadowRoot.querySelector(".dialog input[type=text]")?.value,
+  );
+  check(`Termin per Satz: Enter öffnet den ausgefüllten Dialog (${name})`, dlg === "Fußball", dlg);
+  const bleed = await page.evaluate(() => {
+    const el = document.querySelector("family-board-card-month-table");
+    return el.scrollWidth - el.clientWidth;
+  });
+  check(`Listen/Essen laufen bei ${width}px nicht seitlich aus`, bleed <= 0, `${bleed}px`);
+  check(
+    `keine Konsolenfehler (Listen/Essen/Satz, ${name})`,
+    errors.length === 0,
+    errors.join(" | "),
+  );
   await page.close();
 }
 

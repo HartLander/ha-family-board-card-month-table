@@ -28,8 +28,21 @@ import {
   RIDE_WORDS,
   type Driver,
   buildRrule,
+  parseQuickAdd,
+  parseAiEvents,
+  presentInWeek,
+  presentState,
+  type FoundEvent,
+  foldFlag,
+  ingredientLines,
+  mealieRecipeId,
+  mealieIngredients,
   RepeatFreq,
   liveToApiEvent,
+  afterAnyPrefix,
+  prefixList,
+  matchesQuery,
+  claimsFor,
 } from "./events";
 import {
   localize,
@@ -39,26 +52,61 @@ import {
   weekdayNames,
   formatWeekRange,
 } from "./localize";
+import {
+  clearCall,
+  etaMinutes,
+  guessNotify,
+  notifyService,
+  parseMessage,
+  parseTopic,
+  dndActive,
+  pingCall,
+  presenceSpans,
+  rideCall,
+  type PingTopic,
+  type PresenceSpan,
+} from "./companion";
+import { eventVCal, qrPath } from "./qr";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
-type ViewName = "now" | "day" | "week" | "month" | "month_table" | "agenda" | "timeline";
+type ViewName = "now" | "day" | "week" | "month" | "month_table" | "agenda" | "timeline" | "tasks";
 type HighlightStyle = "line" | "background" | "both" | "underline";
 /** Canonical toggle order. */
-const ALL_VIEWS: ViewName[] = ["now", "day", "timeline", "week", "month", "month_table", "agenda"];
-/** Views shown when `views` is not configured. "now" and "month_table" are opt-in, so existing boards stay as they are. */
+const ALL_VIEWS: ViewName[] = [
+  "now",
+  "day",
+  "timeline",
+  "week",
+  "month",
+  "month_table",
+  "agenda",
+  "tasks",
+];
+/** Views shown when `views` is not configured. "now", "month_table" and "tasks" are opt-in, so existing boards stay as they are. */
 const DEFAULT_VIEWS: ViewName[] = ["day", "timeline", "week", "month", "agenda"];
+/** The scroll areas `full_height` stretches, one per view. */
+const FULL_HEIGHT_BOXES = ".board, .tlwrap, .weekwrap, .monthwrap, .agenda";
 
 interface PersonConfig {
   name?: string;
   person?: string; // person.* entity -> avatar (entity_picture) + live status
   calendar?: string | string[];
+  title_prefix?: string | string[]; // literal, case-insensitive prefixes ("R:; R+B"), each followed by a word boundary
+  claim_prefix?: string | string[]; // take events with this title prefix from route_by_prefix calendars
   tasks?: string | string[]; // todo.* list(s) whose due items show on the board // calendar.* entity/entities -> events
   color?: string; // optional override; default falls back to a palette
   badges?: string[]; // extra entities shown as chips under the person header
   hidden?: boolean; // start collapsed (person toggle can bring them back)
   driver?: boolean; // can drive: rides (pick-up, drop-off) get assigned to them
+  notify?: string; // notify.mobile_app_* of this person's phone: pings and ride pushes
+  eta?: string; // travel-time sensor (minutes to home): "home in 12 min" while away
+  dnd_entity?: string; // the phone's do-not-disturb / focus sensor: 🔕 on the board, pings arrive quietly
+  present_entity?: string; // column only while this entity says "here" (on, home, a number > 0 …)
+  present_state?: string | string[]; // the states of present_entity that mean "here"
+  present_from?: string; // "YYYY-MM-DD" of a week this person is here (alternating weeks)
+  present_every?: number; // … and then every N weeks (default 2)
 }
 
 export interface FamilyBoardConfig extends LovelaceCardConfig {
@@ -87,7 +135,16 @@ export interface FamilyBoardConfig extends LovelaceCardConfig {
   hide_past?: boolean; // agenda: skip days before today in the current week. default false
   calendars?: Record<
     string,
-    { color?: string; label?: string; icon?: string; title_field?: string; private?: boolean }
+    {
+      color?: string;
+      label?: string;
+      icon?: string;
+      title_field?: string;
+      private?: boolean;
+      route_by_prefix?: boolean; // events titled "<claim_prefix> …" go to that person's column
+      strip_prefix?: boolean; // …and lose the prefix there
+      name_flags?: boolean; // people's names count as flags there. default true
+    }
   >; // per-calendar color/label/icon and which field supplies the title
   tentative_patterns?: string[]; // mark events tentative when title matches
   birthday_age?: boolean; // "Geburtstag Oma (1946)" shows as "Geburtstag Oma (wird 80)"
@@ -98,9 +155,36 @@ export interface FamilyBoardConfig extends LovelaceCardConfig {
   show_alerts?: boolean; // warn about double bookings, care gaps and "nobody home"
   gap_min?: number; // minutes a care gap must reach to be flagged. default 60, 0 = off
   ride_patterns?: string[]; // words that mark a ride; default RIDE_WORDS
+  pinboard?: string; // todo.* list shown as sticky notes on the wall
+  message_entity?: string; // input_text.*: "Name: text" from the phone, shown big on the wall
+  message_hours?: number; // how long a wall message stays. default 3
+  show_presence?: boolean; // "since 17:10" in the status, and where everyone really was in the timeline
+  ping_topics?: string[]; // "🍽️ Dinner's ready", "? 🕐 When are you home?" (? = asks for an answer)
+  ride_push?: number; // minutes before a ride: push to the driver's phone (countdown on Android). 0 = off
   late_warning?: number; // warn N minutes before an event with a place when that person is still home
   drag_drop?: boolean; // drag to move / resize events in the day view. default true
   compact?: boolean; // denser spacing + smaller fonts in one switch
+  simple?: boolean; // one switch for grandparents and kids: big type, few views, look and tick off only
+  style?: StyleName; // ready-made look: classic (default), planner, blueprint, aurora, concrete, night, contrast, clear
+  ha_theme?: string; // an installed Home Assistant theme for this card only
+  show_search?: boolean; // a search button: show only events matching a text. default false
+  show_tasks?: boolean; // the people's todo lists on the board (chips, tasks view, counter). default true
+  task_check?: boolean; // tasks get a box to check them off right on the board. default false
+  show_overdue?: boolean; // "3 overdue" next to the title while tasks are overdue. default false
+  meal_calendars?: string | string[]; // calendar.* with the meal plan (Mealie, a local one …): shown first, with 🍽
+  shopping_list?: string;
+  mealie_entry?: string; // config entry id of the Mealie integration: ingredients come from the recipe // todo.* list that a meal's ingredients go into
+  ai_import?: boolean | string; // paste a letter, Home Assistant's AI Task finds the dates. true or an ai_task.* entity
+  quick_add?: boolean; // a "new event" field that reads "Ben football Saturday 11am". default false
+  lists?: string | string[]; // todo.* lists shown side by side below the day view (shopping, chores …)
+  lock?: boolean; // only admins may create, edit, move or delete; everyone can still check off. default false
+  palette?: string; // person colours: default, pastel, vivid, earth, colorblind
+  accent_color?: string; // highlight colour (selected tab, today); default: the theme's
+  now_color?: string; // colour of the now line; default: the theme's error colour
+  background_color?: string; // card background; text switches to dark or light to stay readable
+  background_image?: string; // own picture behind the board: /local/… or media-source://…
+  background_dim?: number; // % of the card colour laid over the picture so text stays readable. default 70
+  event_qr?: boolean; // a QR code in the event dialog: add it to your own phone, or the way there
   map_url?: string; // location link template, {location} is replaced (URL-encoded)
   show_progress?: boolean; // progress bar on running events. default true
   family_calendars?: string | string[]; // calendar.* for everyone (holidays, bin collection …), shown above the people
@@ -148,6 +232,7 @@ export interface FamilyBoardConfig extends LovelaceCardConfig {
   radius?: number; // corner radius of event blocks in px (-> --fb-radius)
   past_opacity?: number; // opacity of past events in percent (-> --fb-past-opacity)
   hide_empty_persons?: boolean; // week/month table: skip persons without events in the period
+  week_dates?: boolean; // week view: date under the weekday ("Mo / 26.11."). default false
   auto_return?: number; // kiosk: minutes of inactivity before returning to the default view. 0=off
   day_offset?: number; // start the day/timeline view N days from today (1 = tomorrow, -1 = yesterday)
   slim_header?: boolean; // weekday tabs on the nav line, avatar beside the name
@@ -209,6 +294,113 @@ interface DialogState {
  */
 export const FALLBACK_COLORS = PERSON_PALETTE;
 
+/** Ready-made looks; each one only sets the card's style tokens, colours still follow the theme. */
+export const STYLES = [
+  "classic",
+  "planner",
+  "blueprint",
+  "aurora",
+  "concrete",
+  "night",
+  "contrast",
+  "clear",
+] as const;
+export type StyleName = (typeof STYLES)[number];
+
+/** Person colour sets. "default" is the palette shared with the Family Task Card. */
+export const PALETTES: Record<string, string[]> = {
+  default: PERSON_PALETTE,
+  pastel: [
+    "#B8A9FA",
+    "#8EE5C3",
+    "#FCD98A",
+    "#FDA4AF",
+    "#8FE3F0",
+    "#D8B4FE",
+    "#C7EE8C",
+    "#FDBA8C",
+    "#F9A8D4",
+    "#A5C8FB",
+  ],
+  vivid: [
+    "#7C3AED",
+    "#059669",
+    "#D97706",
+    "#E11D48",
+    "#0891B2",
+    "#9333EA",
+    "#65A30D",
+    "#EA580C",
+    "#DB2777",
+    "#2563EB",
+  ],
+  earth: [
+    "#8D6E63",
+    "#6B8E23",
+    "#C49A6C",
+    "#B5651D",
+    "#5F9EA0",
+    "#9C7A97",
+    "#A0A060",
+    "#CD853F",
+    "#B07A7A",
+    "#708090",
+  ],
+  // bright system colours, as phones use them (light variants)
+  system: [
+    "#0088FF",
+    "#34C759",
+    "#FF8D28",
+    "#B02FC2", // purple in its increased-contrast tone: initials stay readable
+    "#FF2D55",
+    "#00C3D0",
+    "#6155F5",
+    "#FF383C",
+    "#00C8B3",
+    "#AC7F5E",
+  ],
+  // Okabe-Ito and Tol: told apart with every common kind of colour blindness
+  colorblind: [
+    "#E69F00",
+    "#56B4E9",
+    "#009E73",
+    "#F0E442",
+    "#0072B2",
+    "#D55E00",
+    "#CC79A7",
+    "#999999",
+    "#882255",
+    "#44AA99",
+  ],
+};
+
+/** Relative luminance (WCAG) of a #rrggbb colour, 0 = black, 1 = white. */
+export function luminance(hex: string): number {
+  const ch = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const lin = ch.map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+}
+
+/**
+ * Initials ink for a coloured avatar: white or near-black, whichever reads
+ * better on that colour (WCAG contrast). Non-hex colours keep the dark ink.
+ */
+export function initialsInk(bg: string): string {
+  if (!/^#[0-9a-f]{6}$/i.test(bg)) return "#11181f";
+  const l = luminance(bg);
+  const onWhite = 1.05 / (l + 0.05);
+  const onDark = (l + 0.05) / (luminance("#11181f") + 0.05);
+  return onWhite > onDark ? "#ffffff" : "#11181f";
+}
+
+/** The palette a config asks for; the contrast style brings the colour-blind one along. */
+export function paletteOf(cfg: { palette?: string; style?: string } | undefined): string[] {
+  const named = cfg?.palette && PALETTES[cfg.palette];
+  if (named) return named;
+  if (cfg?.style === "clear") return PALETTES.system;
+  return cfg?.style === "contrast" ? PALETTES.colorblind : PERSON_PALETTE;
+}
+
 const DEFAULT_HOUR_HEIGHT = 64; // px per hour in the day view
 const HOUR_HEIGHT_MIN = 40;
 const HOUR_HEIGHT_MAX = 96;
@@ -239,7 +431,10 @@ const FEAT_UPDATE = 4;
 
 /** Built-in keyword -> emoji map for auto_icons (DE + EN). First match wins. */
 const ICON_MAP: Array<[RegExp, string]> = [
-  [/zahnarzt|dentist|kieferortho/i, "🦷"],
+  [/zahnarzt|dentist|kieferortho|zähne|zaehne|teeth|zahnputz/i, "🦷"],
+  [/hausaufgab|homework/i, "📚"],
+  [/ranzen|schultasche|school ?bag/i, "🎒"],
+  [/aufräum|aufraeum|tidy/i, "🧸"],
   [/arzt|doctor|doktor|klinik|hospital|therapie|physio|impf/i, "🩺"],
   [/geburtstag|geb\.|birthday|jubiläum|jubilaeum|anniversary/i, "🎂"],
   [/schwimm|swim|hallenbad|baden/i, "🏊"],
@@ -312,8 +507,8 @@ const startOfDay = (d: Date) => {
   return x;
 };
 
-const personColor = (p: PersonConfig, idx: number) =>
-  p.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length];
+const personColor = (p: PersonConfig, idx: number, palette: string[] = FALLBACK_COLORS) =>
+  p.color || palette[idx % palette.length];
 
 /** Deterministic palette color from a string (for location/calendar coloring). */
 const hashColor = (s: string): string => {
@@ -439,6 +634,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   @state() private _loadError = false;
   @state() private _loading = false;
   @state() private _fitPx = 0;
+  @state() private _shownP: number[] = []; // brought back by hand although away (present_*)
   @state() private _hiddenP: number[] = []; // temporarily hidden persons (header click) // measured px/min when fit_height is on (0 = not measured)
   @state() private _drag?: {
     raw: RawEvent;
@@ -462,6 +658,9 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   @state() private _family: RawEvent[] = [];
   private _fetchedKey = "";
   @state() private _tasks: Record<string, TodoItem[]> = {};
+  @state() private _search = ""; // the search text (show_search)
+  @state() private _searchOpen = false;
+  private _rawAll: RawEvent[] = []; // all events, whatever the search shows
   private _taskSig: Record<string, string> = {};
   private _timer?: number;
   private _tick?: number;
@@ -526,6 +725,12 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     if (height === undefined) this.style.removeProperty("--fb-card-height");
     else this.style.setProperty("--fb-card-height", `${height}px`);
     this.toggleAttribute("compact", config.compact === true);
+    this.toggleAttribute("simple", config.simple === true);
+    const look = STYLES.includes(config.style as StyleName) ? config.style : "classic";
+    if (look === "classic") this.removeAttribute("fbstyle");
+    else this.setAttribute("fbstyle", look as string);
+    this._themeKey = ""; // a new config re-applies theme and colours
+    this._applyHaTheme();
     this.toggleAttribute("slim", config.slim_header === true);
     this.toggleAttribute("nav-bottom", config.navigation_position === "bottom");
     this.toggleAttribute("spread-nav", config.navigation_layout === "spread");
@@ -583,7 +788,16 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   /** Views shown in the toggle (config order-independent, default all). */
   private get _enabledViews(): ViewName[] {
     const v = this._config?.views;
-    const chosen = Array.isArray(v) ? ALL_VIEWS.filter((x) => v.includes(x)) : [];
+    if (this._config?.simple === true) {
+      // simple mode keeps to the calm views; without a choice: now and today
+      const calm = (Array.isArray(v) ? v : []).filter((x) => ["now", "day", "tasks"].includes(x));
+      return ALL_VIEWS.filter((x) => (calm.length ? calm : ["now", "day"]).includes(x));
+    }
+    const chosen = Array.isArray(v)
+      ? ALL_VIEWS.filter(
+          (x) => v.includes(x) && !(x === "tasks" && this._config?.show_tasks === false),
+        )
+      : [];
     if (chosen.length) return chosen;
     // New views are opt-in; choosing one as default also enables its tab.
     const wanted = this._config?.view;
@@ -647,6 +861,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     const wait = 60000 - (Date.now() % 60000) + 50;
     this._tick = window.setTimeout(() => {
       this._kioskReturn();
+      this._ridePush();
       this.requestUpdate();
       this._scheduleTick();
     }, wait);
@@ -700,6 +915,44 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     window.removeEventListener("pointerup", this._onDragUp);
   }
 
+  /** Colours chosen in the editor, as the card's own theme variables. */
+  private _colorVars(config: FamilyBoardConfig): Record<string, string> {
+    const hex = (v: unknown) =>
+      typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v.trim()) ? v.trim() : undefined;
+    const out: Record<string, string> = {};
+    const set = (name: string, value?: string) => {
+      if (value) out[name] = value;
+    };
+    const accent = hex(config.accent_color);
+    set("--fb-accent", accent);
+    set("--primary-color", accent);
+    set("--fb-now-color", hex(config.now_color));
+    const bg = hex(config.background_color);
+    for (const name of [
+      "--card-background-color",
+      "--ha-card-background",
+      "--primary-background-color",
+    ])
+      set(name, bg);
+    // keep the text readable on whatever background was picked
+    const dark = bg ? luminance(bg) < 0.18 : undefined; // where black and white text read equally well
+    set("--primary-text-color", dark === undefined ? undefined : dark ? "#f1f1f1" : "#1f1f1f");
+    set("--secondary-text-color", dark === undefined ? undefined : dark ? "#b4b4b4" : "#5f5f5f");
+    set(
+      "--secondary-background-color",
+      bg ? `color-mix(in srgb, ${bg} 88%, ${dark ? "#ffffff" : "#000000"})` : undefined,
+    );
+    set(
+      "--divider-color",
+      bg ? (dark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.12)") : undefined,
+    );
+    return out;
+  }
+
+  private get _palette(): string[] {
+    return paletteOf(this._config);
+  }
+
   private get _progressOn(): boolean {
     return this._config?.show_progress !== false;
   }
@@ -741,7 +994,42 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     return list.some((id) => this.hass?.states[id]?.state === "on");
   }
 
+  private _themeKey = "";
+  private _themeVars: string[] = [];
+  /**
+   * The card's own colour variables, in one place:
+   * - `ha_theme`: one of the installed Home Assistant themes, whatever the
+   *   dashboard uses - its variables and its light or dark part;
+   * - on top, the colours picked in the editor (accent, now line, background).
+   * Only variables set here are ever removed again. Also mirrors HA's dark
+   * mode as [fbdark] for styles with a light and a dark face.
+   */
+  private _applyHaTheme(): void {
+    if (!this._config) return;
+    const themes = (this.hass as any)?.themes;
+    const dark = themes?.darkMode === true;
+    this.toggleAttribute("fbdark", dark);
+    const name = this._config.ha_theme;
+    const theme = name ? themes?.themes?.[name] : undefined;
+    const key = `${name ?? ""}|${dark}|${theme ? JSON.stringify(theme) : ""}`;
+    if (key === this._themeKey) return;
+    this._themeKey = key;
+    const vars: Record<string, string> = {};
+    if (theme && typeof theme === "object") {
+      const { modes, ...base } = theme as Record<string, unknown> & {
+        modes?: Record<string, Record<string, unknown>>;
+      };
+      for (const [k, v] of Object.entries({ ...base, ...(modes?.[dark ? "dark" : "light"] ?? {}) }))
+        if (typeof v === "string" || typeof v === "number") vars[`--${k}`] = String(v);
+    }
+    Object.assign(vars, this._colorVars(this._config));
+    for (const prop of this._themeVars) if (!(prop in vars)) this.style.removeProperty(prop);
+    for (const [prop, v] of Object.entries(vars)) this.style.setProperty(prop, v);
+    this._themeVars = Object.keys(vars);
+  }
+
   protected willUpdate(changed: PropertyValues): void {
+    this._applyHaTheme();
     // movement in the room wakes the night screen; it stays awake while the
     // sensor reports motion and for a while after (like a touch)
     if (changed.has("hass")) {
@@ -800,6 +1088,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     if (this._weekOffset !== home.week) this._weekOffset = home.week;
     if (this._monthOffset !== 0) this._monthOffset = 0;
     if (this._hiddenP.length) this._hiddenP = [];
+    if (this._shownP.length) this._shownP = [];
     this._day = home.day;
   }
 
@@ -859,7 +1148,10 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       this._maybeFetchWeather();
       this._maybeFetchCountdowns();
       this._maybeFetchTasks();
+      this._maybeFetchPresence();
+      this._ridePush();
       this._maybeLoadSaver();
+      this._maybeLoadBackground();
     } else if (
       (changed.has("_view") || changed.has("_weekOffset") || changed.has("_monthOffset")) &&
       this.hass &&
@@ -904,12 +1196,12 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
    */
   private _onLayoutResize = () => this._measureFit();
 
+  /** Height of everything pinned below the board: navigation, title and its open bars. */
   private _footerHeight(): number {
-    return (
-      (this.renderRoot.querySelector<HTMLElement>(".bottom-nav")?.offsetHeight ?? 0) +
-      (this._config.header_position === "bottom"
-        ? (this.renderRoot.querySelector<HTMLElement>(".top")?.offsetHeight ?? 0)
-        : 0)
+    const below = this._config.header_position === "bottom" ? ", .top, .searchbar" : "";
+    return [...this.renderRoot.querySelectorAll<HTMLElement>(`.bottom-nav${below}`)].reduce(
+      (sum, el) => sum + el.offsetHeight,
+      0,
     );
   }
 
@@ -932,12 +1224,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     }
     const month = this.renderRoot?.querySelector<HTMLElement>(".month-table.fill-month");
     if (month) {
-      const footer =
-        (this.renderRoot.querySelector<HTMLElement>(".bottom-nav")?.offsetHeight ?? 0) +
-        (this._config.header_position === "bottom"
-          ? (this.renderRoot.querySelector<HTMLElement>(".top")?.offsetHeight ?? 0)
-          : 0);
-      const height = `${Math.max(0, window.innerHeight - month.getBoundingClientRect().top - window.scrollY - footer - 16)}px`;
+      const height = `${Math.max(0, window.innerHeight - month.getBoundingClientRect().top - window.scrollY - this._footerHeight() - 16)}px`;
       if (month.style.getPropertyValue("--fb-month-available") !== height)
         month.style.setProperty("--fb-month-available", height);
     }
@@ -958,36 +1245,37 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     const avail = board.clientHeight - chrome - 2;
     if (avail <= 0) return;
     const configuredPx =
-      Math.min(
-        HOUR_HEIGHT_MAX,
-        Math.max(HOUR_HEIGHT_MIN, this._config.hour_height ?? DEFAULT_HOUR_HEIGHT),
-      ) / 60;
+      Math.min(HOUR_HEIGHT_MAX, Math.max(HOUR_HEIGHT_MIN, this._hourHeight)) / 60;
     // shrink to fit, floored at the minimum readable height, capped at configured
     const px = Math.max(HOUR_HEIGHT_MIN / 60, Math.min(configuredPx, avail / span));
     if (Math.abs(px - this._fitPx) > 0.02) this._fitPx = px;
   }
 
   /**
-   * `full_height`: stretch the board down to the bottom of the viewport
+   * `full_height`: stretch the active view's scroll area (day board,
+   * timeline, week, month, agenda) down to the bottom of the viewport
    * (wall-tablet / panel view). Applied as inline styles so the default
-   * 58vh cap stays for normal dashboards.
+   * caps (--fb-*-max-height) stay for normal dashboards.
    */
   private _applyFullHeight(): void {
-    const board = this.renderRoot?.querySelector(".board") as HTMLElement | null;
-    if (!board) return;
-    if (!this._config?.full_height || this._cardHeight !== undefined) {
-      if (board.style.height) {
-        board.style.height = "";
-        board.style.maxHeight = "";
+    const boxes = this.renderRoot?.querySelectorAll<HTMLElement>(FULL_HEIGHT_BOXES);
+    for (const box of boxes ?? []) {
+      // a fixed card height wins, and so do the month table's own height options
+      const own = box.matches(".full-month, .fill-month");
+      if (!this._config?.full_height || this._cardHeight !== undefined || own) {
+        if (box.style.height) {
+          box.style.height = "";
+          box.style.maxHeight = "";
+        }
+        continue;
       }
-      return;
-    }
-    const top = board.getBoundingClientRect().top + window.scrollY;
-    const h = Math.max(200, Math.round(window.innerHeight - top - this._footerHeight() - 16));
-    const want = `${h}px`;
-    if (board.style.height !== want) {
-      board.style.height = want;
-      board.style.maxHeight = want;
+      const top = box.getBoundingClientRect().top + window.scrollY;
+      const h = Math.max(200, Math.round(window.innerHeight - top - this._footerHeight() - 16));
+      const want = `${h}px`;
+      if (box.style.height !== want) {
+        box.style.height = want;
+        box.style.maxHeight = want;
+      }
     }
   }
 
@@ -1132,7 +1420,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   private async _maybeFetch(): Promise<void> {
     const cals =
       this._config.persons.map((p) => this._calsOf(p).join("+")).join(",") +
-      `|${this._familyCals().join("+")}`;
+      `|${this._familySources().join("+")}`;
     const { start, end } = this._fetchRange();
     const view = this._dataView;
     const scope = view === "now" || view === "month" || view === "month_table" ? view : "week";
@@ -1163,10 +1451,24 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     await this._maybeFetch();
   }
 
+  /** The lists of the `lists` option, only real todo entities. */
+  private _listEntities(): string[] {
+    const l = this._config?.lists;
+    return (Array.isArray(l) ? l : l ? [l] : []).filter(
+      (e) => typeof e === "string" && e.startsWith("todo."),
+    );
+  }
+
   /** Every `todo.*` list assigned to a person, deduplicated. */
   private _taskEntities(): string[] {
     const out: string[] = [];
+    const pin = this._config?.pinboard;
+    if (typeof pin === "string" && pin.startsWith("todo.")) out.push(pin);
+    for (const e of this._listEntities()) if (!out.includes(e)) out.push(e);
+    const shop = this._config?.shopping_list;
+    if (typeof shop === "string" && shop.startsWith("todo.") && !out.includes(shop)) out.push(shop);
     for (const p of this._persons) {
+      if (this._config?.show_tasks === false) break; // to-dos switched off: not even asked for
       const lists = Array.isArray(p.tasks) ? p.tasks : p.tasks ? [p.tasks] : [];
       for (const e of lists) if (e && !out.includes(e)) out.push(e);
     }
@@ -1222,7 +1524,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   private _tasksFor(idx: number, date: Date): BoardTask[] {
     if (this._isOff(idx)) return [];
     const person = this._persons[idx];
-    const lists = Array.isArray(person?.tasks) ? person.tasks : person?.tasks ? [person.tasks] : [];
+    const lists = this._personLists(idx);
     if (lists.length === 0) return [];
     const dayStart = startOfDay(date);
     const dayEnd = addDays(dayStart, 1);
@@ -1232,12 +1534,14 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     for (const entity of lists) {
       for (const item of this._tasks[entity] ?? []) {
         if (item.status !== "needs_action" || !item.due) continue;
+        if (this._search && !matchesQuery(this._search, [item.summary, person?.name])) continue;
         const deadline = taskDeadline(item.due);
         if (isNaN(deadline.getTime())) continue;
         const overdue = deadline.getTime() < now.getTime();
         const onThisDay =
           deadline.getTime() >= dayStart.getTime() && deadline.getTime() < dayEnd.getTime();
-        if (!onThisDay && !(overdue && isToday)) continue;
+        // overdue ones live on today only, not also on the day they were due
+        if (overdue ? !isToday : !onThisDay) continue;
         out.push({
           personIdx: idx,
           entity,
@@ -1268,7 +1572,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     const days = Math.min(Math.max(Number(this._config.countdown_days ?? 60) || 60, 1), 366);
     const cals = [
       ...this._config.persons.flatMap((p, idx) => this._calsOf(p).map((c) => [c, idx] as const)),
-      ...this._familyCals().map((c) => [c, -1] as const),
+      ...this._familySources().map((c) => [c, -1] as const),
     ].filter(([c]) => this.hass.states[c]);
     if (!pats.length || this._dataView !== "now" || !cals.length) {
       if (this._countdowns.length) this._countdowns = [];
@@ -1329,7 +1633,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         const when = n === 0 ? formatTime(this.hass, r.start) : rtf.format(n, "day");
         const color =
           r.personIdx >= 0
-            ? personColor(this._persons[r.personIdx], r.personIdx)
+            ? personColor(this._persons[r.personIdx], r.personIdx, this._palette)
             : this._calMeta(r.calendar).color || "var(--secondary-text-color)";
         const icon = this._calIcon(r.calendar);
         return html`<span class="cdchip" role="listitem" style="--fc:${color}">
@@ -1479,8 +1783,49 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
 
   /** Every calendar the board reads (people and family), once each. */
   private _allCals(): string[] {
-    const cals = [...this._config.persons.flatMap((p) => this._calsOf(p)), ...this._familyCals()];
+    const cals = [
+      ...this._config.persons.flatMap((p) => this._calsOf(p)),
+      ...this._familySources(),
+      ...this._routedCals(),
+    ];
     return [...new Set(cals)].filter((cal) => this.hass.states[cal]);
+  }
+
+  /**
+   * The flags that hand a shared (routed) calendar's events to a person:
+   * claim_prefix, title_prefix and - unless the calendar says name_flags:
+   * false - the person's name.
+   */
+  private _flagsOf(p: PersonConfig, cal: string): string[] {
+    const names = this._calMeta(cal).name_flags !== false && p.name?.trim() ? [p.name.trim()] : [];
+    return [...prefixList(p.claim_prefix), ...prefixList(p.title_prefix), ...names];
+  }
+
+  /**
+   * A new event made in a person's column: when that column only shows the
+   * calendar's events with the person's flag (title_prefix, or a shared
+   * calendar), put the first flag in front so the event shows up there.
+   */
+  private _withFlag(idx: number, cal: string, summary: string): string {
+    const p = this._persons[idx];
+    if (!p) return summary;
+    const own = prefixList(p.title_prefix);
+    const routed = this._routedCals().includes(cal);
+    // an unflagged event stays in a column that lists the calendar itself
+    // (e.g. the family column of the shared calendar): no flag needed there
+    const needs = own.length > 0 || (routed && !this._calsOf(p).includes(cal));
+    if (!needs) return summary;
+    const flags = routed ? this._flagsOf(p, cal) : own;
+    if (!flags.length || afterAnyPrefix(summary, flags) !== null) return summary;
+    const first = own[0] ?? flags[0];
+    return /[:/|–—-]$/u.test(first) ? `${first} ${summary}` : `${first}: ${summary}`;
+  }
+
+  /** Calendars whose events are handed out to people by `claim_prefix`. */
+  private _routedCals(): string[] {
+    return Object.entries(this._config.calendars ?? {})
+      .filter(([, meta]) => meta?.route_by_prefix === true)
+      .map(([cal]) => cal);
   }
 
   private async _fetchEvents(): Promise<void> {
@@ -1520,13 +1865,43 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   /** People's and family events from _calData, filtered and cleaned. */
   private _rebuild(): void {
     const raws: RawEvent[] = [];
-    this._config.persons.forEach((p, idx) => {
-      const color = personColor(p, idx);
-      for (const cal of this._calsOf(p)) {
-        const tf = this._calMeta(cal).title_field;
+    const persons = this._config.persons;
+    const routed = this._routedCals();
+    // on a shared (routed) calendar both fields hand events out: a person's
+    // title_prefix flags count as claims too, so "B: …" shows only for her;
+    // and every person's name counts as a flag there, with no setup at all
+    // ("Zoé: dentist", "Kino (Lina)", "Zoé + Lina: shopping")
+    const claimersFor = (cal: string) =>
+      persons.map((p) => ({ claim_prefix: this._flagsOf(p, cal) }));
+    persons.forEach((p, idx) => {
+      const color = personColor(p, idx, this._palette);
+      const own = this._calsOf(p);
+      // a shared calendar marked route_by_prefix also feeds the people who claim its events
+      for (const cal of [...own, ...routed.filter((c) => !own.includes(c))]) {
+        const meta = this._calMeta(cal);
+        const tf = meta.title_field;
+        const isRouted = routed.includes(cal);
         for (const ev of this._calData.get(cal) ?? []) {
           const raw = parseRawEvent(ev, idx, cal, color);
           if (!raw) continue;
+          let claimed = false;
+          if (isRouted) {
+            // an event can belong to several people ("R+B: …"): each of them shows it
+            const claims = claimsFor(raw.summary, claimersFor(cal));
+            const mine = claims.find((c) => c.idx === idx);
+            if (claims.length ? !mine : !own.includes(cal)) continue;
+            if (mine) {
+              claimed = true;
+              if (meta.strip_prefix && mine.rest) raw.summary = mine.rest;
+            }
+          }
+          // title_prefix filters the person's own calendars; claimed events already matched
+          if (
+            !claimed &&
+            prefixList(p.title_prefix).length &&
+            afterAnyPrefix(raw.summary, p.title_prefix) === null
+          )
+            continue;
           // optional per-calendar override: take the title from another
           // field (school feeds often hide the subject in `description`)
           if (tf) {
@@ -1542,11 +1917,14 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       }
     });
     const family: RawEvent[] = [];
-    for (const cal of this._familyCals()) {
+    for (const cal of this._familySources()) {
       const meta = this._calMeta(cal);
+      const isRouted = routed.includes(cal);
       for (const ev of this._calData.get(cal) ?? []) {
         const raw = parseRawEvent(ev, -1, cal, meta.color ?? "");
         if (!raw) continue;
+        // claimed by a person: shown in their column instead
+        if (isRouted && claimsFor(raw.summary, claimersFor(cal)).length) continue;
         const title = meta.title_field ? ev[meta.title_field] : undefined;
         if (typeof title === "string" && title.trim()) raw.summary = title.trim();
         if (this._hidden(raw.summary) || !this._allowed(raw.summary)) continue;
@@ -1566,6 +1944,23 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         return true;
       });
     }
+    // everything, unfiltered by the search: reminders must not miss a ride
+    this._rawAll = cleaned;
+    if (this._search) {
+      // the search shows only what it finds: title, place, notes and the person
+      const q = this._search;
+      const hit = (r: RawEvent) =>
+        !r.private &&
+        matchesQuery(q, [
+          r.summary,
+          r.source,
+          r.location,
+          r.description,
+          persons[r.personIdx]?.name,
+        ]);
+      cleaned = cleaned.filter(hit);
+      family.splice(0, family.length, ...family.filter(hit));
+    }
     this._family = family.sort(
       (a, b) => Number(b.allDay) - Number(a.allDay) || a.start.getTime() - b.start.getTime(),
     );
@@ -1576,6 +1971,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       this._view === "month" || this._view === "month_table"
         ? []
         : cleaned.flatMap((r) => splitIntoSegments(r, monday));
+    this._ridePush(); // a ride may have just arrived within its push window
   }
 
   /*
@@ -1637,7 +2033,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
    */
   private get _cacheId(): string {
     const cals = this._config.persons.map((p) => this._calsOf(p).join("+")).join(",");
-    return `family-board-card-month-table:${cals}|${this._familyCals().join("+")}`;
+    return `family-board-card-month-table:${cals}|${this._familySources().join("+")}`;
   }
 
   private _saveCache(): void {
@@ -1685,12 +2081,21 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   /** Shared family calendars (holidays, bin collection …), not tied to a person. */
   private _familyCals(): string[] {
     const f = this._config.family_calendars;
-    return [
-      ...new Set([
-        ...(Array.isArray(f) ? f : f ? [f] : []),
-        ...(this._dataView === "month_table" ? this._markerCals() : []),
-      ]),
-    ].filter(Boolean);
+    const fam = (Array.isArray(f) ? f : f ? [f] : []).filter(Boolean);
+    // meal plans travel with the family calendars: fetched, cached and shown alike
+    return [...new Set([...fam, ...this._mealCals()])];
+  }
+
+  /** Calendars read into _family: the shared ones plus the month table's date markers. */
+  private _familySources(): string[] {
+    const markers = this._dataView === "month_table" ? this._markerCals() : [];
+    return [...new Set([...this._familyCals(), ...markers])];
+  }
+
+  /** Calendars of the meal plan (meal_calendars). */
+  private _mealCals(): string[] {
+    const m = this._config?.meal_calendars;
+    return (Array.isArray(m) ? m : m ? [m] : []).filter(Boolean);
   }
 
   private _markerCals(): string[] {
@@ -1791,21 +2196,42 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   private _familyOn(date: Date): RawEvent[] {
     const from = startOfDay(date).getTime();
     const to = addDays(startOfDay(date), 1).getTime();
-    const f = this._config.family_calendars;
-    const calendars = Array.isArray(f) ? f : f ? [f] : [];
-    return this._family.filter(
-      (r) => calendars.includes(r.calendar) && r.start.getTime() < to && r.end.getTime() > from,
-    );
+    const shared = this._familyCals();
+    const meals = this._mealCals();
+    const isMeal = (r: RawEvent) => (meals.includes(r.calendar) ? 0 : 1);
+    return this._family
+      .filter(
+        (r) => shared.includes(r.calendar) && r.start.getTime() < to && r.end.getTime() > from,
+      )
+      .sort((a, b) => isMeal(a) - isMeal(b)); // what's for dinner comes first
   }
 
   /** One family event as a chip: icon, time (if it starts that day), title. */
   private _familyChip(r: RawEvent, date: Date) {
     const color = this._calMeta(r.calendar).color || "var(--secondary-text-color)";
     const icon = this._calIcon(r.calendar);
-    const emoji = !icon && this._config.auto_icons ? this._autoIcon(r.summary) : "";
+    const emoji = !icon && this._iconsOn ? this._autoIcon(r.summary) : "";
     const starts = toLocalDate(r.start) === toLocalDate(date);
     const time = !r.allDay && starts ? formatTime(this.hass, r.start) : "";
     const label = `${this._shown(r.summary, r.start)}${time ? `, ${time}` : ""} (${this._calLabel(r.calendar)})`;
+    if (this._mealCals().includes(r.calendar)) {
+      // a meal opens: description, ingredients and "onto the shopping list"
+      return html`<button
+        class="famchip meal"
+        style="--fc:${color}"
+        title=${label}
+        aria-label=${label}
+        @click=${(e: Event) => {
+          e.stopPropagation();
+          this._meal = r;
+          this._loadMealie(r);
+        }}
+      >
+        ${icon ? html`<ha-icon .icon=${icon}></ha-icon>` : nothing}<span class="famtext"
+          >${this._shown(r.summary, r.start)}</span
+        >
+      </button>`;
+    }
     return html`<span class="famchip" style="--fc:${color}" title=${label}>
       ${icon ? html`<ha-icon .icon=${icon}></ha-icon>` : nothing}${emoji}${
         time ? html`<b>${time}</b> ` : nothing
@@ -1835,7 +2261,8 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     return this._writableCals(p).length > 0;
   }
   private _calFeatures(entity?: string): number {
-    if (!entity) return 0;
+    // a locked board treats every calendar as read-only: no create, edit, drag or delete
+    if (!entity || this._locked) return 0;
     const st = this.hass.states[entity];
     return Number(st?.attributes?.supported_features ?? 0);
   }
@@ -1861,12 +2288,15 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     return Math.min(240, Math.max(48, Number(this._config.hour_width) || 96)) / 60;
   }
   /** Pixels per minute, derived from the configurable hour height (or fit mode). */
+  /** Configured hour height; simple mode never goes below the largest, its big type needs it. */
+  private get _hourHeight(): number {
+    const h = Number(this._config.hour_height ?? DEFAULT_HOUR_HEIGHT) || DEFAULT_HOUR_HEIGHT;
+    return this._simple ? Math.max(h, HOUR_HEIGHT_MAX) : h;
+  }
+
   private get _pxPerMin(): number {
     if (this._config.fit_height && this._fitPx > 0) return this._fitPx;
-    const h = Math.min(
-      HOUR_HEIGHT_MAX,
-      Math.max(HOUR_HEIGHT_MIN, this._config.hour_height ?? DEFAULT_HOUR_HEIGHT),
-    );
+    const h = Math.min(HOUR_HEIGHT_MAX, Math.max(HOUR_HEIGHT_MIN, this._hourHeight));
     return h / 60;
   }
   private get _startMin(): number {
@@ -1932,6 +2362,9 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     icon?: string;
     title_field?: string;
     private?: boolean;
+    route_by_prefix?: boolean;
+    strip_prefix?: boolean;
+    name_flags?: boolean;
   } {
     return (entity && this._config.calendars?.[entity]) || {};
   }
@@ -1944,7 +2377,9 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   }
   /** Optional mdi icon configured for a calendar. */
   private _calIcon(entity?: string): string | undefined {
-    return this._calMeta(entity).icon;
+    const icon = this._calMeta(entity).icon;
+    if (icon || !entity) return icon;
+    return this._mealCals().includes(entity) ? "mdi:silverware-fork-knife" : undefined;
   }
   /** Small inline icon element for an event's calendar (or nothing). */
   private _calIconEl(e: BoardEvent) {
@@ -1980,12 +2415,37 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   }
   /** Person temporarily hidden via header click (legend-style toggle). */
   private _isOff(idx: number): boolean {
-    return this._hiddenP.includes(idx);
+    if (this._hiddenP.includes(idx)) return true;
+    return this._away(idx) && !this._shownP.includes(idx);
   }
+
+  /**
+   * Not here: the present_entity says so, or it is not their week
+   * (present_from / present_every). The column folds away like a collapsed
+   * one, and a tap on the header still brings it back.
+   */
+  private _away(idx: number): boolean {
+    const p = this._persons[idx];
+    if (!p) return false;
+    if (p.present_entity) {
+      const st = this.hass?.states[p.present_entity]?.state;
+      if (!presentState(st, p.present_state)) return true;
+    }
+    if (p.present_from) {
+      const every = Number(p.present_every ?? 2) || 2;
+      if (!presentInWeek(p.present_from, every, this._weekBounds().monday)) return true;
+    }
+    return false;
+  }
+
   private _togglePerson(idx: number): void {
-    this._hiddenP = this._isOff(idx)
-      ? this._hiddenP.filter((i) => i !== idx)
-      : [...this._hiddenP, idx];
+    if (this._isOff(idx)) {
+      this._hiddenP = this._hiddenP.filter((i) => i !== idx);
+      if (this._away(idx)) this._shownP = [...this._shownP, idx];
+    } else {
+      this._hiddenP = [...this._hiddenP, idx];
+      this._shownP = this._shownP.filter((i) => i !== idx);
+    }
   }
   private _timedFor(day: number, idx: number): LaidOutEvent[] {
     if (this._isOff(idx)) return [];
@@ -2081,7 +2541,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   /** Emoji for a title via custom rules then the built-in keyword map. */
   /** Emoji for a title by keyword; `always` also when auto_icons is off (countdowns). */
   private _autoIcon(title: string, always = false): string {
-    if (this._config.auto_icons !== true && !always) return "";
+    if (!this._iconsOn && !always) return "";
     if (!title || HAS_EMOJI.test(title)) return "";
     const custom = this._config.icon_patterns;
     if (Array.isArray(custom)) {
@@ -2175,7 +2635,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     );
   }
   private _avatar(p: PersonConfig, idx: number) {
-    const color = personColor(p, idx);
+    const color = personColor(p, idx, this._palette);
     const st = p.person ? this.hass.states[p.person] : undefined;
     const pic = st?.attributes?.entity_picture as string | undefined;
     const name = this._personName(p, idx);
@@ -2186,7 +2646,13 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
           aria-hidden="true"
           style="background-image:url('${pic}');box-shadow:0 0 0 2px ${color}55"
         ></div>`
-      : html`<div class="avatar initials" aria-hidden="true" style="background:${color}">
+      : html`<div
+          class="avatar initials"
+          aria-hidden="true"
+          style="background:${color}${
+            this._config.style === "clear" ? `;color:${initialsInk(color)}` : ""
+          }"
+        >
           ${initials}
         </div>`;
   }
@@ -2355,6 +2821,49 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     }
   }
 
+  /* ---- own background picture (background_image) -------------------- */
+  @state() private _bgUrl = "";
+  private _bgKey = "";
+
+  /**
+   * A /local/ or http(s) address is used as it is; a media-source:// one is
+   * resolved to a signed address, again every half hour so it never runs out.
+   */
+  private async _maybeLoadBackground(): Promise<void> {
+    const src = String(this._config.background_image ?? "").trim();
+    const slot = Math.floor(Date.now() / 1800000);
+    const key = src.startsWith("media-source://") ? `${src}|${slot}` : src;
+    if (key === this._bgKey) return;
+    this._bgKey = key;
+    if (!src) {
+      this._bgUrl = "";
+      return;
+    }
+    if (!src.startsWith("media-source://")) {
+      this._bgUrl = src;
+      return;
+    }
+    try {
+      const res: any = await this.hass.callWS({
+        type: "media_source/resolve_media",
+        media_content_id: src,
+      });
+      const url = String(res?.url ?? "");
+      const hassUrl = (this.hass as any).hassUrl;
+      this._bgUrl = url.startsWith("/") && typeof hassUrl === "function" ? hassUrl(url) : url;
+    } catch (_e) {
+      this._bgUrl = ""; // a picture that cannot be found simply is not shown
+    }
+  }
+
+  /** The picture and how much of the card colour lies over it. */
+  private _bgStyle(): string {
+    if (!this._bgUrl) return "";
+    const dim = Math.min(95, Math.max(0, Number(this._config.background_dim ?? 70)));
+    const url = this._bgUrl.replace(/["\\\n\r]/g, (c) => encodeURIComponent(c));
+    return `--fb-bg-image:url("${url}");--fb-bg-dim:${dim}%`;
+  }
+
   /** Signed URLs only live a short while, so each photo is resolved just before it shows. */
   private async _nextPhoto(): Promise<void> {
     const list = this._saverPhotos;
@@ -2420,6 +2929,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
               <img class="saverimg" src=${url} alt="" />`
           : nothing
       }
+      ${this._messageBanner(true)}
       <div class="saverclock">
         <span class="savertime">${formatTime(this.hass, now)}</span>
         <span class="saverdate">${date}</span>
@@ -2484,12 +2994,19 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     }
     if (this._saverOn) return this._renderSaver();
     return html`
-      <ha-card>
+      <ha-card class=${this._bgUrl ? "hasbg" : ""} style=${this._bgStyle()}>
         ${this._config.header_position !== "bottom" ? this._renderHeader() : nothing}
-        ${this._config.show_focus && this._view !== "now" ? this._renderFocus() : nothing}
+        ${
+          this._config.show_focus && this._view !== "now" && !this._search
+            ? this._renderFocus()
+            : nothing
+        }
+        ${this._view !== "now" ? this._messageBanner() : nothing}
+        ${this._view === "day" || this._view === "timeline" ? this._pinboard() : nothing}
         ${
           (this._config.show_alerts || this._lateOn || this._ridesOn) &&
-          (this._view === "day" || this._view === "timeline")
+          (this._view === "day" || this._view === "timeline") &&
+          !this._search
             ? this._renderAlerts()
             : nothing
         }
@@ -2506,7 +3023,14 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                     ? this._renderMonth()
                     : this._view === "month_table"
                       ? this._renderPeopleTable(true)
-                      : this._renderAgenda()
+                      : this._view === "tasks"
+                        ? this._renderTasks()
+                        : this._renderAgenda()
+        }
+        ${
+          this._view === "day" || this._view === "timeline" || this._view === "tasks"
+            ? this._listsBand()
+            : nothing
         }
         ${
           this._config.navigation_position === "bottom" && this._view !== "now"
@@ -2518,14 +3042,30 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         ${this._config.header_position === "bottom" ? this._renderHeader() : nothing}
       </ha-card>
       ${this._dialog ? this._renderDialog() : nothing}
+      ${this._pingFor !== undefined ? this._renderPing() : nothing}
+      ${this._meal ? this._renderMeal() : nothing} ${this._imp ? this._renderImport() : nothing}
+      ${this._toast ? this._renderToast() : nothing}
     `;
   }
 
   private _renderHeader() {
     const title = this._config.title ?? this._t("board_title");
+    // the search and quick-add bars open towards the board, next to their buttons
+    const bars = html`
+      ${this._searchOpen ? this._searchBar() : nothing}
+      ${this._quickOpen && this._quickOn ? this._quickBar() : nothing}
+    `;
+    const bottom = this._config.header_position === "bottom";
     return html`
+      ${bottom ? bars : nothing}
       <div class="top">
-        <div class="title">${title}</div>
+        <div class="titlewrap">
+          <div class="title">${title}</div>
+          ${this._config.show_search && !this._simple ? this._searchButton() : nothing}
+          ${this._quickOn ? this._quickButton() : nothing}
+          ${this._importOn ? this._importButton() : nothing}
+          ${this._config.show_overdue ? this._overduePill() : nothing}
+        </div>
         ${
           this._enabledViews.length > 1
             ? html`<div
@@ -2550,6 +3090,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
             : nothing
         }
       </div>
+      ${bottom ? nothing : bars}
     `;
   }
 
@@ -2712,6 +3253,21 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   private _taskChip(t: BoardTask) {
     const time = t.allDayDue ? "" : formatTime(this.hass, t.due);
     const label = t.overdue ? this._t("task_overdue") : this._t("task_due");
+    if (this._checkOn) {
+      // two buttons side by side: the box checks off, the text opens the item
+      return html`
+        <div
+          class="taskchip checkable ${t.overdue ? "overdue" : ""}"
+          title="${t.summary} · ${label}${time ? ` ${time}` : ""}"
+        >
+          ${this._taskCheckBox(t)}
+          <button class="taskopen" @click=${(e: Event) => this._openTask(e, t)}>
+            <span class="tasktext">${this._taskTitle(t)}</span>
+            ${time ? html`<span class="tasktime">${time}</span>` : nothing}
+          </button>
+        </div>
+      `;
+    }
     return html`
       <div
         class="taskchip ${t.overdue ? "overdue" : ""}"
@@ -2727,10 +3283,330 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         }}
       >
         <span class="taskbox">${t.overdue ? "!" : "\u2713"}</span>
-        <span class="tasktext">${t.summary}</span>
+        <span class="tasktext">${this._taskTitle(t)}</span>
         ${time ? html`<span class="tasktime">${time}</span>` : nothing}
       </div>
     `;
+  }
+
+  /** The box that checks a task off (task_check). */
+  private _taskCheckBox(t: BoardTask) {
+    return html`<button
+      class="taskbox check"
+      aria-label="${this._t("task_check")}: ${t.summary}"
+      title=${this._t("task_check")}
+      @click=${(e: Event) => {
+        e.stopPropagation();
+        this._checkTask(t, true);
+      }}
+    >
+      ${t.overdue ? "!" : nothing}
+    </button>`;
+  }
+
+  /** lock: a non-admin on this screen may look and check off, nothing more. Simple mode: nobody edits. */
+  private get _locked(): boolean {
+    if (this._simple) return true;
+    return this._config.lock === true && !(this.hass as any)?.user?.is_admin;
+  }
+
+  /** simple: one switch for grandparents and kids. */
+  private get _simple(): boolean {
+    return this._config?.simple === true;
+  }
+  /** Emoji by keyword: auto_icons, or simple mode unless turned off. */
+  private get _iconsOn(): boolean {
+    const a = this._config?.auto_icons;
+    return a === true || (this._simple && a !== false);
+  }
+  /** Boxes to tick tasks off: task_check, or simple mode unless turned off. */
+  private get _checkOn(): boolean {
+    const c = this._config?.task_check;
+    return c === true || (this._simple && c !== false);
+  }
+
+  private _openTask(e: Event, t: BoardTask): void {
+    e.stopPropagation();
+    this._moreInfo(t.entity);
+  }
+
+  /**
+   * Check a task off (or back on, for undo). The board shows the result at
+   * once; if Home Assistant refuses, the item comes back and a toast says so.
+   */
+  private async _checkTask(
+    t: Pick<BoardTask, "entity" | "uid" | "summary">,
+    done: boolean,
+  ): Promise<void> {
+    const status = done ? "completed" : "needs_action";
+    this._setTaskStatus(t.entity, t.uid, status);
+    try {
+      await this.hass.callService("todo", "update_item", {
+        entity_id: t.entity,
+        item: t.uid,
+        status,
+      });
+      this._haptic(done ? "success" : "light");
+      if (done) {
+        this._showToast(this._t("task_done").replace("{task}", t.summary), {
+          label: this._t("undo"),
+          run: () => this._checkTask(t, false),
+        });
+      }
+    } catch (_e) {
+      this._setTaskStatus(t.entity, t.uid, done ? "needs_action" : "completed");
+      this._fail();
+    }
+  }
+
+  private _setTaskStatus(entity: string, uid: string, status: TodoItem["status"]): void {
+    const items = this._tasks[entity];
+    if (!items) return;
+    this._tasks = {
+      ...this._tasks,
+      [entity]: items.map((i) => (i.uid === uid ? { ...i, status } : i)),
+    };
+  }
+
+  /** A task's title, with the auto_icons emoji in front (also helps kids who cannot read yet). */
+  private _taskTitle(t: BoardTask): string {
+    const icon = this._autoIcon(t.summary);
+    return icon ? `${icon} ${t.summary}` : t.summary;
+  }
+
+  /**
+   * The list a new task of this person goes into: the first of their lists
+   * that keeps due dates (a task without one would never show on the board).
+   * Only with task_check, and never on a locked board.
+   */
+  private _addTaskList(idx: number): string | undefined {
+    if (!this._checkOn || this._locked || this._isOff(idx)) return undefined;
+    const lists = this._personLists(idx);
+    // TodoListEntityFeature.SET_DUE_DATE_ON_ITEM
+    return lists.find(
+      (e) => (Number(this.hass.states[e]?.attributes?.supported_features) & 16) !== 0,
+    );
+  }
+
+  /** "+ Task" under a person's tasks, turning into a small input. */
+  private _taskAdder(idx: number, date: Date) {
+    const list = this._addTaskList(idx);
+    if (!list) return nothing;
+    const name = this._personName(this._persons[idx], idx);
+    if (this._taskDraft?.idx !== idx) {
+      return html`<button
+        class="taskadd"
+        aria-label="${this._t("task_add")}: ${name}"
+        @click=${(e: Event) => {
+          e.stopPropagation();
+          this._taskDraft = { idx, text: "" };
+          this.updateComplete.then(() =>
+            (this.renderRoot.querySelector(".taskform input") as HTMLInputElement | null)?.focus(),
+          );
+        }}
+      >
+        ＋ ${this._t("task_add")}
+      </button>`;
+    }
+    return html`<form
+      class="taskform"
+      @click=${(e: Event) => e.stopPropagation()}
+      @submit=${(e: Event) => this._taskSave(e, list, date)}
+    >
+      <input
+        aria-label="${this._t("task_add")}: ${name}"
+        .value=${this._taskDraft.text}
+        @input=${(e: Event) =>
+          (this._taskDraft = { idx, text: (e.target as HTMLInputElement).value })}
+        @keydown=${(k: KeyboardEvent) => {
+          if (k.key === "Escape") this._taskDraft = undefined;
+        }}
+      />
+      <button type="submit">${this._t("save")}</button>
+    </form>`;
+  }
+
+  private async _taskSave(e: Event, entity: string, date: Date): Promise<void> {
+    e.preventDefault();
+    const text = (this._taskDraft?.text ?? "").trim();
+    this._taskDraft = undefined;
+    if (!text) return;
+    const due = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
+      date.getDate(),
+    ).padStart(2, "0")}`;
+    try {
+      await this.hass.callService("todo", "add_item", {
+        entity_id: entity,
+        item: text,
+        due_date: due,
+      });
+      this._taskSig[entity] = ""; // read the list again
+      this._maybeFetchTasks();
+    } catch (_e) {
+      this._fail();
+    }
+  }
+
+  /* ---- tasks view (views: tasks) ------------------------------------ */
+  /** A person's todo lists. */
+  private _personLists(idx: number): string[] {
+    if (this._config?.show_tasks === false) return [];
+    const p = this._persons[idx];
+    return Array.isArray(p?.tasks) ? p.tasks : p?.tasks ? [p.tasks] : [];
+  }
+
+  /**
+   * One column per person with lists: every open task, grouped into overdue,
+   * today, later and without a date. Check off (with undo) and add right here.
+   */
+  private _renderTasks() {
+    const cols = this._persons
+      .map((p, i) => [p, i] as const)
+      .filter(([, i]) => !this._isOff(i) && this._personLists(i).length > 0);
+    if (cols.length === 0) {
+      return html`<div class="tasksview empty">${this._t("tasks_none")}</div>`;
+    }
+    const today = startOfDay(new Date());
+    const tomorrow = addDays(today, 1);
+    const now = Date.now();
+    const fmt = new Intl.DateTimeFormat(this.hass.locale?.language || undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
+    return html`<div class="tasksview">
+      ${cols.map(([p, i]) => {
+        const items: Array<BoardTask & { group: number }> = [];
+        for (const entity of this._personLists(i)) {
+          for (const it of this._tasks[entity] ?? []) {
+            if (it.status !== "needs_action") continue;
+            if (this._search && !matchesQuery(this._search, [it.summary, p.name])) continue;
+            const due = it.due ? taskDeadline(it.due) : undefined;
+            const ok = due && !isNaN(due.getTime());
+            const group = !ok
+              ? 3
+              : due!.getTime() < now
+                ? 0
+                : due!.getTime() < tomorrow.getTime()
+                  ? 1
+                  : 2;
+            items.push({
+              personIdx: i,
+              entity,
+              uid: it.uid,
+              summary: it.summary,
+              due: ok ? due! : new Date(8.64e15),
+              allDayDue: !it.due || it.due.length <= 10,
+              overdue: group === 0,
+              group,
+            });
+          }
+        }
+        items.sort((a, b) => a.group - b.group || a.due.getTime() - b.due.getTime());
+        const c = personColor(p, i, this._palette);
+        const name = this._personName(p, i);
+        const heads = ["tasks_overdue", "tasks_today", "tasks_later", "tasks_nodate"];
+        return html`<section class="tcol" style="--pc:${c}" aria-label=${name}>
+          <div class="thead">
+            ${this._avatar(p, i)}
+            <span class="tname">${name}</span>
+            <span class="tcount"
+              >${this._t("tasks_open").replace("{n}", String(items.length))}</span
+            >
+          </div>
+          ${[0, 1, 2, 3].map((g) => {
+            const list = items.filter((t) => t.group === g);
+            if (!list.length) return nothing;
+            return html`<div class="tgroup ${g === 0 ? "late" : ""}">
+              <div class="tglabel">${this._t(heads[g])}</div>
+              ${list.map(
+                (t) =>
+                  html`<div class="titem ${t.overdue ? "overdue" : ""}">
+                    ${this._taskCheckBox(t)}
+                    <button class="taskopen" @click=${(e: Event) => this._openTask(e, t)}>
+                      <span class="tasktext">${this._taskTitle(t)}</span>
+                      ${
+                        g === 3
+                          ? nothing
+                          : html`<span class="tasktime"
+                              >${
+                                g === 1
+                                  ? t.allDayDue
+                                    ? ""
+                                    : formatTime(this.hass, t.due)
+                                  : fmt.format(t.due)
+                              }</span
+                            >`
+                      }
+                    </button>
+                  </div>`,
+              )}
+            </div>`;
+          })}
+          ${items.length === 0 ? html`<div class="tdone">${this._t("tasks_all_done")}</div>` : nothing}
+          ${this._tasksViewAdder(i, today)}
+        </section>`;
+      })}
+    </div>`;
+  }
+
+  /** "+ Task" in the tasks view: due today where the list keeps dates, else without one. */
+  private _tasksViewAdder(idx: number, today: Date) {
+    if (this._locked) return nothing;
+    const lists = this._personLists(idx);
+    const dated = lists.find(
+      (e) => (Number(this.hass.states[e]?.attributes?.supported_features) & 16) !== 0,
+    );
+    const list = dated ?? lists[0];
+    if (!list) return nothing;
+    const draft = this._listDraft[`p${idx}`] ?? "";
+    const name = this._personName(this._persons[idx], idx);
+    return html`<form
+      class="listform"
+      @submit=${async (e: Event) => {
+        e.preventDefault();
+        const text = (this._listDraft[`p${idx}`] ?? "").trim();
+        this._listDraft = { ...this._listDraft, [`p${idx}`]: "" };
+        if (!text) return;
+        try {
+          await this.hass.callService("todo", "add_item", {
+            entity_id: list,
+            item: text,
+            ...(dated ? { due_date: toLocalDate(today) } : {}),
+          });
+          this._taskSig[list] = "";
+          this._maybeFetchTasks();
+        } catch (_e) {
+          this._fail();
+        }
+      }}
+    >
+      <input
+        aria-label="${this._t("task_add")}: ${name}"
+        placeholder="＋ ${this._t("task_add")}"
+        .value=${draft}
+        @input=${(e: Event) =>
+          (this._listDraft = {
+            ...this._listDraft,
+            [`p${idx}`]: (e.target as HTMLInputElement).value,
+          })}
+      />
+    </form>`;
+  }
+
+  /** "3 overdue" next to the title (show_overdue); nothing while all is done. */
+  private _overduePill() {
+    const today = new Date();
+    const overdue = this._persons.flatMap((_p, i) =>
+      this._tasksFor(i, today).filter((t) => t.overdue),
+    );
+    if (overdue.length === 0) return nothing;
+    return html`<span
+      class="overdue-pill"
+      role="status"
+      title=${overdue.map((t) => t.summary).join(", ")}
+      >${this._t("overdue_count").replace("{n}", String(overdue.length))}</span
+    >`;
   }
 
   private _renderFocus() {
@@ -2739,8 +3615,8 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         ${this._persons.map((p, i) => {
           if (this._isOff(i)) return nothing;
           const { current, next } = this._focusFor(i);
-          const c = personColor(p, i);
-          const icon = (r: RawEvent) => (this._config.auto_icons ? this._autoIcon(r.summary) : "");
+          const c = personColor(p, i, this._palette);
+          const icon = (r: RawEvent) => (this._iconsOn ? this._autoIcon(r.summary) : "");
           return html`
             <div class="fchip" title=${this._personName(p, i)}>
               ${this._avatar(p, i)}
@@ -2803,7 +3679,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       day: "numeric",
       month: "long",
     }).format(now);
-    const icon = (r: RawEvent) => (this._config.auto_icons ? this._autoIcon(r.summary) : "");
+    const icon = (r: RawEvent) => (this._iconsOn ? this._autoIcon(r.summary) : "");
     const late = this._lateWarnings();
     return html`
       <div class="now">
@@ -2813,12 +3689,13 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
           ${this._weatherChip(now)}
           ${this._loading && this._raw.length === 0 ? html`<span class="spinner"></span>` : nothing}
         </div>
-        ${this._familyBand(now)} ${this._countdownBand()}
+        ${this._messageBanner()} ${this._familyBand(now)} ${this._countdownBand()}
+        ${this._pinboard()}
         <ul class="nowlist">
           ${this._persons.map((p, i) => {
             if (this._isOff(i)) return nothing;
             const { current, next } = this._focusFor(i);
-            const c = personColor(p, i);
+            const c = personColor(p, i, this._palette);
             const name = this._personName(p, i);
             const st = p.person ? this.hass.states[p.person] : undefined;
             const allDay = this._allDayToday(i);
@@ -2838,7 +3715,8 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                 ${this._avatar(p, i)}
                 <div class="nbody">
                   <div class="nname">
-                    ${name}${st ? html`<span class="nstat">${this._statusLabel(st.state)}</span>` : nothing}
+                    ${name}${st ? html`<span class="nstat">${this._statusText(p)}</span>` : nothing}
+                    ${this._pingBtn(i)}
                   </div>
                   ${allDay.map((r) => html`<span class="nallday">${icon(r)} ${this._shown(r.summary, r.start)}</span>`)}
                   ${
@@ -2970,7 +3848,10 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     const showNow = this._config.show_now_line !== false && this._isRealToday(day);
     const dayDate = this._dateForDay(day);
     const hasAllDay = this._persons.some(
-      (_, i) => this._allDayFor(day, i).length > 0 || this._tasksFor(i, dayDate).length > 0,
+      (_, i) =>
+        this._allDayFor(day, i).length > 0 ||
+        this._tasksFor(i, dayDate).length > 0 ||
+        !!this._addTaskList(i),
     );
 
     return html`
@@ -2993,32 +3874,33 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
             const stateObj = p.person ? this.hass.states[p.person] : undefined;
             const off = this._isOff(i);
             return html`
-              <div
-                class="phead ${off ? "off" : ""}"
-                role="button"
-                tabindex="0"
-                title=${this._personName(p, i)}
-                aria-pressed=${this._isOff(i) ? "false" : "true"}
-                @click=${() => this._togglePerson(i)}
-                @keydown=${(k: KeyboardEvent) => {
-                  if (k.key === "Enter" || k.key === " ") {
-                    k.preventDefault();
-                    this._togglePerson(i);
+              <div class="pcell">
+                <div
+                  class="phead ${off ? "off" : ""}"
+                  role="button"
+                  tabindex="0"
+                  title=${this._personName(p, i)}
+                  aria-pressed=${this._isOff(i) ? "false" : "true"}
+                  @click=${() => this._togglePerson(i)}
+                  @keydown=${(k: KeyboardEvent) => {
+                    if (k.key === "Enter" || k.key === " ") {
+                      k.preventDefault();
+                      this._togglePerson(i);
+                    }
+                  }}
+                >
+                  ${this._avatar(p, i)}
+                  ${
+                    off
+                      ? nothing
+                      : html`<div class="pmeta">
+                          <div class="pname">${this._personName(p, i)}</div>
+                          <div class="pstatus">${stateObj ? this._statusText(p) : ""}</div>
+                          ${this._badges(p)}
+                        </div>`
                   }
-                }}
-              >
-                ${this._avatar(p, i)}
-                ${
-                  off
-                    ? nothing
-                    : html`<div class="pmeta">
-                        <div class="pname">${this._personName(p, i)}</div>
-                        <div class="pstatus">
-                          ${stateObj ? this._statusLabel(stateObj.state) : ""}
-                        </div>
-                        ${this._badges(p)}
-                      </div>`
-                }
+                </div>
+                ${off ? nothing : this._pingBtn(i)}
               </div>
             `;
           })}
@@ -3032,6 +3914,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                     (p, i) => html`
                       <div class="allday-cell ${this._isOff(i) ? "off" : ""}">
                         ${this._tasksFor(i, dayDate).map((t) => this._taskChip(t))}
+                        ${this._taskAdder(i, dayDate)}
                         ${this._allDayFor(day, i).map((e) => {
                           const c = this._eventColor(e);
                           const tent = this._isTentative(e);
@@ -3040,7 +3923,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                               class="adchip ${tent ? "tentative" : ""}"
                               style="border-left:3px ${
                                 tent ? "dashed" : "solid"
-                              } ${c};background:${c}30;background:color-mix(in srgb, ${c} 22%, var(--card-background-color, #fff))"
+                              } ${c};background:${c}30;background:color-mix(in srgb, ${c} var(--fb-fill-chip, 22%), var(--card-background-color, #fff))"
                               title="${this._evTitle(e)}"
                               tabindex="0"
                               role="button"
@@ -3172,8 +4055,8 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                           style="top:${top + 1.5}px;height:${h}px;
                                left:calc(${leftPct}% + 2px);width:calc(${widthPct}% - 4px);
                                border-left:3px ${tent ? "dashed" : "solid"} ${c};
-                               background:${c}40;
-                               background:color-mix(in srgb, ${c} 32%, var(--card-background-color, #fff))"
+                               --pc:${c};background:${c}40;
+                               background:color-mix(in srgb, ${c} var(--fb-fill, 32%), var(--card-background-color, #fff))"
                           title="${this._evTitle(e)} · ${formatMinutes(
                             this.hass,
                             e.startMin,
@@ -3346,6 +4229,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                   }px)"
                   @click=${(ev: MouseEvent) => this._onTimelineClick(ev, i, day, px, startMin)}
                 >
+                  ${this._presenceStrip(p, i, day, startMin, px)}
                   ${laid
                     .filter((e) => e.endMin > startMin && e.startMin < endMin)
                     .map((e) => {
@@ -3380,8 +4264,8 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                           style="left:${(s - startMin) * px + 1.5}px;width:${w}px;
                                  top:${e.col * LANE + 4}px;height:${LANE - 6}px;
                                  border-left:3px ${tent ? "dashed" : "solid"} ${c};
-                                 background:${c}40;
-                                 background:color-mix(in srgb, ${c} 32%, var(--card-background-color, #fff))"
+                                 --pc:${c};background:${c}40;
+                                 background:color-mix(in srgb, ${c} var(--fb-fill, 32%), var(--card-background-color, #fff))"
                           title="${this._evTitle(e)}${
                             e.allDay
                               ? ` · ${this._t("all_day")}`
@@ -3465,6 +4349,10 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     const fill = month && this._cardHeight === undefined && this._config.month_table_fill_height;
     const outline = month && this._config.month_table_today_style === "outline";
     const short = weekdayNames(this.hass, "short", month ? this._firstDayJs : this._weekStartJs);
+    const dayMonth = new Intl.DateTimeFormat(this.hass.locale?.language || undefined, {
+      day: "numeric",
+      month: "numeric",
+    });
     const { start, numDays } = this._monthBounds();
     const hiddenCalendars =
       month && !this._config.month_table_marker_keep_columns ? this._markerCals() : [];
@@ -3575,7 +4463,11 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                             >${toLocalDate(dateFor(d)).slice(8)}.${toLocalDate(dateFor(d)).slice(5, 7)}.</span
                           >
                         </span>`
-                      : html`<b>${short[d]}</b>`
+                      : this._config.week_dates
+                        ? html`<span class="wdname" aria-hidden="true"
+                            ><b>${short[d]}</b><small>${dayMonth.format(dateFor(d))}</small></span
+                          >`
+                        : html`<b>${short[d]}</b>`
                   }${this._weatherChip(dateFor(d), "short")}
                   ${family.length ? html`<span class="date-family">${family.map((event) => this._familyChip(event, dateFor(d)))}</span>` : nothing}</span
                 >
@@ -3587,7 +4479,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                   <div
                     class="wcell ${current ? "today" : ""} ${canCreate ? "creatable" : ""} ${outline && current && index === shown.length - 1 ? "row-end" : ""}"
                     style=${styleMap(styles?.person ?? {})}
-                    @click=${() => canCreate && this._openCreateForDate(i, dateFor(d))}
+                    @click=${() => canCreate && this._openCreateAt(i, startOfDay(dateFor(d)))}
                   >
                     ${(this._isOff(i)
                       ? []
@@ -3605,7 +4497,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                           class="wchip ${this._isPast(e) ? "past" : ""} ${tent ? "tentative" : ""}"
                           style="border-left:2.5px ${
                             tent ? "dashed" : "solid"
-                          } ${c};background:${c}30;background:color-mix(in srgb, ${c} 22%, var(--card-background-color, #fff))"
+                          } ${c};background:${c}30;background:color-mix(in srgb, ${c} var(--fb-fill-chip, 22%), var(--card-background-color, #fff))"
                           title="${this._evTitle(e)}"
                           tabindex="0"
                           role="button"
@@ -3712,7 +4604,33 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   /** A due task in the agenda, in the same shape as an event row. */
   private _agendaTask(t: BoardTask) {
     const person = this._persons[t.personIdx];
-    const c = personColor(person, t.personIdx);
+    const c = personColor(person, t.personIdx, this._palette);
+    const time = html`<span class="agenda-time"
+      >${t.allDayDue ? this._t("all_day") : formatTime(this.hass, t.due)}</span
+    >`;
+    const meta = html`<span class="agenda-meta"
+      >${this._personName(person, t.personIdx)} ·
+      ${t.overdue ? this._t("task_overdue") : this._t("task_due")}</span
+    >`;
+    if (this._checkOn) {
+      return html`
+        <div class="agenda-row task checkable ${t.overdue ? "overdue" : ""}">
+          ${time}
+          <span class="agenda-bar" style="background:${c}"></span>
+          <span class="agenda-main">
+            <span class="agenda-title"
+              >${this._taskCheckBox(t)}<button
+                class="taskopen"
+                @click=${(e: Event) => this._openTask(e, t)}
+              >
+                ${this._taskTitle(t)}
+              </button></span
+            >
+            ${meta}
+          </span>
+        </div>
+      `;
+    }
     return html`
       <div
         class="agenda-row task ${t.overdue ? "overdue" : ""}"
@@ -3726,16 +4644,11 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
           }
         }}
       >
-        <span class="agenda-time"
-          >${t.allDayDue ? this._t("all_day") : formatTime(this.hass, t.due)}</span
-        >
+        ${time}
         <span class="agenda-bar" style="background:${c}"></span>
         <span class="agenda-main">
-          <span class="agenda-title">${t.overdue ? "! " : "\u2713 "}${t.summary}</span>
-          <span class="agenda-meta"
-            >${this._personName(person, t.personIdx)} ·
-            ${t.overdue ? this._t("task_overdue") : this._t("task_due")}</span
-          >
+          <span class="agenda-title">${t.overdue ? "! " : "\u2713 "}${this._taskTitle(t)}</span>
+          ${meta}
         </span>
       </div>
     `;
@@ -3854,7 +4767,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                     const tent = this._isTentative(e);
                     return html`<div
                       class="mchip ${this._isPast(e) ? "past" : ""} ${tent ? "tentative" : ""}"
-                      style="background:${col}30;background:color-mix(in srgb, ${col} 22%, var(--card-background-color, #fff));border-left:2px ${
+                      style="background:${col}30;background:color-mix(in srgb, ${col} var(--fb-fill-chip, 22%), var(--card-background-color, #fff));border-left:2px ${
                         tent ? "dashed" : "solid"
                       } ${col}"
                       title="${this._evTitle(e)}"
@@ -3886,6 +4799,1094 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     `;
   }
 
+  /* ---- companion app: status, pings, wall messages, pin board ---- */
+  @state() private _pingFor?: number;
+  @state() private _toast = "";
+  @state() private _toastAction?: { label: string; run: () => void };
+  private _toastTimer?: number;
+  @state() private _presence: Record<string, PresenceSpan[]> = {};
+  private _presenceKey = "";
+  @state() private _pinDraft?: string;
+  @state() private _taskDraft?: { idx: number; text: string };
+  @state() private _listDraft: Record<string, string> = {};
+  @state() private _quickOpen = false;
+  @state() private _meal?: RawEvent;
+  /** Ingredients fetched from Mealie per meal; null while asking or when there are none. */
+  @state() private _mealieIng: Record<string, string[] | null> = {};
+  @state() private _qr?: "event" | "map"; // QR code shown in the event dialog
+  @state() private _imp?: {
+    text: string;
+    file?: File; // a photo of the letter (administrators only: uploading needs it)
+    busy: boolean;
+    error?: string;
+    found?: Array<FoundEvent & { on: boolean; idx: number }>;
+  };
+  @state() private _quickText = "";
+  /* ---- search (show_search) ---------------------------------- */
+  private _searchButton() {
+    return html`<button
+      class="searchbtn ${this._search ? "active" : ""}"
+      aria-label=${this._t("search")}
+      title=${this._t("search")}
+      aria-expanded=${this._searchOpen ? "true" : "false"}
+      @click=${() => (this._searchOpen ? this._closeSearch() : this._openSearch())}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M9.5 3a6.5 6.5 0 0 1 5.16 10.45l5.45 5.44-1.42 1.42-5.44-5.45A6.5 6.5 0 1 1 9.5 3m0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9"
+        />
+      </svg>
+    </button>`;
+  }
+
+  private async _openSearch(): Promise<void> {
+    this._searchOpen = true;
+    await this.updateComplete;
+    (this.renderRoot.querySelector(".searchbar input") as HTMLInputElement | null)?.focus();
+  }
+
+  private _closeSearch(): void {
+    this._searchOpen = false;
+    if (this._search) {
+      this._search = "";
+      this._rebuild();
+    }
+    (this.renderRoot.querySelector(".searchbtn") as HTMLElement | null)?.focus();
+  }
+
+  private _searchBar() {
+    const hits = this._raw.length + this._family.length;
+    return html`<div class="searchbar" role="search">
+      <input
+        type="search"
+        .value=${this._search}
+        placeholder=${this._t("search_ph")}
+        aria-label=${this._t("search")}
+        @input=${(e: Event) => {
+          this._search = (e.target as HTMLInputElement).value;
+          this._rebuild();
+        }}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            this._closeSearch();
+          }
+        }}
+      />
+      ${
+        this._search.trim()
+          ? html`<span class="searchcount" role="status"
+              >${
+                hits ? this._t("search_hits").replace("{n}", String(hits)) : this._t("search_none")
+              }</span
+            >`
+          : nothing
+      }
+      <button class="searchclose" aria-label=${this._t("search_close")} @click=${this._closeSearch}>
+        ×
+      </button>
+    </div>`;
+  }
+
+  /* ---- quick add (quick_add) --------------------------------------- */
+  /** On when asked for and someone on the board may create events. */
+  private get _quickOn(): boolean {
+    return (
+      this._config.quick_add === true &&
+      !this._simple &&
+      this._persons.some((p) => this._personCanCreate(p))
+    );
+  }
+
+  private _quickButton() {
+    return html`<button
+      class="searchbtn quickbtn"
+      aria-label=${this._t("quick_add")}
+      title=${this._t("quick_add")}
+      aria-expanded=${this._quickOpen ? "true" : "false"}
+      @click=${() => (this._quickOpen ? this._closeQuick() : this._openQuick())}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" />
+      </svg>
+    </button>`;
+  }
+
+  private async _openQuick(): Promise<void> {
+    this._quickOpen = true;
+    await this.updateComplete;
+    (this.renderRoot.querySelector(".quickbar input") as HTMLInputElement | null)?.focus();
+  }
+
+  private _closeQuick(): void {
+    this._quickOpen = false;
+    this._quickText = "";
+    (this.renderRoot.querySelector(".quickbtn") as HTMLElement | null)?.focus();
+  }
+
+  /** What the sentence means for this board: whose column, which day, which time. */
+  private _quickParse() {
+    const names = this._persons.map((p, i) => this._personName(p, i));
+    const r = parseQuickAdd(this._quickText, names, new Date());
+    const can = (i?: number) => i !== undefined && this._personCanCreate(this._persons[i]);
+    const idx = can(r.person)
+      ? r.person!
+      : this._persons.findIndex((p) => this._personCanCreate(p));
+    // a person without a writable calendar: the event goes to someone who has
+    // one, and the name stays in the title so nothing is lost
+    const title =
+      r.person !== undefined && idx !== r.person ? `${names[r.person]} ${r.title}`.trim() : r.title;
+    return { ...r, title, idx, date: r.date ?? startOfDay(new Date()) };
+  }
+
+  private _quickBar() {
+    const text = this._quickText.trim();
+    const r = text ? this._quickParse() : undefined;
+    const preview = r
+      ? [
+          this._personName(this._persons[r.idx], r.idx),
+          r.date.toLocaleDateString(this.hass.locale?.language || undefined, {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+          }),
+          r.startMin !== undefined
+            ? formatTime(this.hass, new Date(2000, 0, 1, 0, r.startMin))
+            : this._t("all_day"),
+          r.repeat ? this._t(`repeat_${r.repeat.toLowerCase()}`) : "",
+          r.title || "…",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : this._t("quick_hint");
+    return html`<form
+      class="searchbar quickbar"
+      @submit=${(e: Event) => {
+        e.preventDefault();
+        this._quickGo();
+      }}
+    >
+      <input
+        .value=${this._quickText}
+        placeholder=${this._t("quick_ph")}
+        aria-label=${this._t("quick_add")}
+        aria-describedby="quickpreview"
+        @input=${(e: Event) => (this._quickText = (e.target as HTMLInputElement).value)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            this._closeQuick();
+          }
+        }}
+      />
+      <span class="searchcount quickpreview" id="quickpreview" role="status">${preview}</span>
+      <button
+        class="searchclose"
+        type="button"
+        aria-label=${this._t("search_close")}
+        @click=${this._closeQuick}
+      >
+        ×
+      </button>
+    </form>`;
+  }
+
+  /** Enter: the usual new-event dialog, filled in, to check and save. */
+  private _quickGo(): void {
+    if (!this._quickText.trim()) return;
+    const r = this._quickParse();
+    if (r.idx < 0) return;
+    const allDay = r.startMin === undefined;
+    const init: Partial<DialogState> = { summary: r.title, repeat: r.repeat, allDay };
+    if (allDay) {
+      init.start = toLocalDate(r.date);
+      init.end = toLocalDate(r.date);
+    }
+    this._quickOpen = false;
+    this._quickText = "";
+    this._openCreateAt(r.idx, r.date, r.startMin, init);
+  }
+
+  /* ---- letter to events (ai_import) --------------------------------- */
+  private get _importOn(): boolean {
+    const a = this._config.ai_import;
+    return (
+      (a === true || (typeof a === "string" && a.startsWith("ai_task."))) &&
+      this._persons.some((p) => this._personCanCreate(p))
+    );
+  }
+
+  private _importButton() {
+    return html`<button
+      class="searchbtn importbtn"
+      aria-label=${this._t("imp_title")}
+      title=${this._t("imp_title")}
+      @click=${() => (this._imp = { text: "", busy: false })}
+    >
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zM8 12v2h8v-2zm0 4v2h5v-2z"
+        />
+      </svg>
+    </button>`;
+  }
+
+  /** Ask Home Assistant's AI Task for the dates in the pasted letter. */
+  private async _importFind(): Promise<void> {
+    const imp = this._imp;
+    if (!imp || (!imp.text.trim() && !imp.file)) return;
+    this._imp = { ...imp, busy: true, error: undefined, found: undefined };
+    const names = this._persons.map((p, i) => this._personName(p, i));
+    const today = toLocalDate(new Date());
+    const instructions =
+      `Find every date in this letter that a family should put into its calendar. Today is ${today}. ` +
+      `Family members: ${names.join(", ")}. Answer with only a JSON array. Each item: ` +
+      `{"title": short title in the letter's language, "date": "YYYY-MM-DD", "start": "HH:MM" (leave out if none), ` +
+      `"end": "HH:MM" (leave out if none), "person": one of the family names if the letter is clearly about that person (else leave out)}. ` +
+      `Leave out deadlines that are already past. ` +
+      (imp.text.trim()
+        ? `Letter:\n\n${imp.text.trim().slice(0, 12000)}`
+        : "The letter is in the attached picture.");
+    const ent = this._config.ai_import;
+    let uploaded: string | undefined;
+    try {
+      let attachments: Array<{ media_content_id: string; media_content_type: string }> | undefined;
+      if (imp.file) {
+        // the photo goes into the media folder for the AI, and out again below
+        const form = new FormData();
+        form.append("media_content_id", "media-source://media_source/local/.");
+        form.append("file", imp.file);
+        const res: Response = await (this.hass as any).fetchWithAuth(
+          "/api/media_source/local_source/upload",
+          { method: "POST", body: form },
+        );
+        if (!res.ok) throw new Error(`upload ${res.status}`);
+        uploaded = String((await res.json())?.media_content_id ?? "");
+        attachments = [
+          { media_content_id: uploaded, media_content_type: imp.file.type || "image/jpeg" },
+        ];
+      }
+      const res = await this.hass.callWS<{ response?: { data?: unknown } }>({
+        type: "call_service",
+        domain: "ai_task",
+        service: "generate_data",
+        service_data: {
+          task_name: "Family Board: letter to events",
+          instructions,
+          ...(typeof ent === "string" ? { entity_id: ent } : {}),
+          ...(attachments ? { attachments } : {}),
+        },
+        return_response: true,
+      });
+      const fallback = this._persons.findIndex((p) => this._personCanCreate(p));
+      const found = parseAiEvents(res?.response?.data).map((f) => {
+        const k = f.person
+          ? this._persons.findIndex(
+              (p, i) =>
+                foldFlag(this._personName(p, i)) === foldFlag(f.person!) &&
+                this._personCanCreate(p),
+            )
+          : -1;
+        return { ...f, on: true, idx: k >= 0 ? k : fallback };
+      });
+      this._imp = { ...this._imp!, busy: false, found };
+    } catch (e) {
+      const msg = (e as { message?: string })?.message ?? "";
+      this._imp = {
+        ...this._imp!,
+        busy: false,
+        error: this._t("imp_failed") + (msg ? ` (${msg})` : ""),
+      };
+    } finally {
+      if (uploaded) {
+        // the photo of the letter does not stay in the media folder
+        this.hass
+          .callWS({ type: "media_source/local_source/remove", media_content_id: uploaded })
+          .catch(() => undefined);
+      }
+    }
+  }
+
+  /** Save the ticked events, each into its person's first writable calendar. */
+  private async _importSave(): Promise<void> {
+    const found = (this._imp?.found ?? []).filter((f) => f.on && f.idx >= 0);
+    if (!found.length) return;
+    this._imp = { ...this._imp!, busy: true };
+    let saved = 0;
+    for (const f of found) {
+      const cal = this._writableCals(this._persons[f.idx])[0];
+      if (!cal) continue;
+      const ev: Record<string, string> = { summary: this._withFlag(f.idx, cal, f.title) };
+      if (f.startMin === undefined) {
+        ev.dtstart = toLocalDate(f.date);
+        ev.dtend = toLocalDate(addDays(f.date, 1));
+      } else {
+        const start = new Date(f.date);
+        start.setHours(0, f.startMin, 0, 0);
+        const end = new Date(f.date);
+        end.setHours(0, f.endMin ?? f.startMin + 60, 0, 0);
+        ev.dtstart = start.toISOString();
+        ev.dtend = end.toISOString();
+      }
+      try {
+        await this.hass.callWS({ type: "calendar/event/create", entity_id: cal, event: ev });
+        saved++;
+      } catch (_e) {
+        // the rest still goes in; the count below says how many made it
+      }
+    }
+    this._imp = undefined;
+    this._showToast(this._t("imp_saved").replace("{n}", String(saved)));
+    await this._refetch();
+  }
+
+  private _renderImport() {
+    const imp = this._imp!;
+    const close = () => (this._imp = undefined);
+    const fmt = new Intl.DateTimeFormat(this.hass.locale?.language || undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
+    const time = (m?: number) =>
+      m === undefined ? "" : formatTime(this.hass, new Date(2000, 0, 1, 0, m));
+    const can = this._persons
+      .map((p, i) => [p, i] as const)
+      .filter(([p]) => this._personCanCreate(p));
+    const n = (imp.found ?? []).filter((f) => f.on).length;
+    return html`<div class="backdrop" @click=${() => !imp.busy && close()}></div>
+      <div
+        class="pingmenu impmenu"
+        role="dialog"
+        aria-modal="true"
+        aria-label=${this._t("imp_title")}
+        @keydown=${(k: KeyboardEvent) => {
+          if (k.key === "Escape" && !imp.busy) close();
+        }}
+      >
+        <div class="pinghead">${this._t("imp_title")}</div>
+        ${
+          imp.found
+            ? imp.found.length
+              ? html`<div class="impfound" role="list">
+                    ${imp.found.map(
+                      (f, k) =>
+                        html`<div class="improw" role="listitem">
+                          <input
+                            type="checkbox"
+                            .checked=${f.on}
+                            aria-label=${f.title}
+                            @change=${(e: Event) => {
+                              const found = [...imp.found!];
+                              found[k] = { ...f, on: (e.target as HTMLInputElement).checked };
+                              this._imp = { ...imp, found };
+                            }}
+                          />
+                          <span class="impwhat"
+                            >${f.title}<small
+                              >${fmt.format(f.date)}${
+                                f.startMin !== undefined
+                                  ? ` · ${time(f.startMin)}${f.endMin !== undefined ? `–${time(f.endMin)}` : ""}`
+                                  : ` · ${this._t("all_day")}`
+                              }</small
+                            ></span
+                          >
+                          <select
+                            aria-label="${this._t("imp_who")}: ${f.title}"
+                            @change=${(e: Event) => {
+                              const found = [...imp.found!];
+                              found[k] = {
+                                ...f,
+                                idx: Number((e.target as HTMLSelectElement).value),
+                              };
+                              this._imp = { ...imp, found };
+                            }}
+                          >
+                            ${can.map(
+                              ([p, i]) =>
+                                html`<option value=${i} ?selected=${i === f.idx}>
+                                  ${this._personName(p, i)}
+                                </option>`,
+                            )}
+                          </select>
+                        </div>`,
+                    )}
+                  </div>
+                  <button
+                    class="pingtopic impgo"
+                    ?disabled=${!n || imp.busy}
+                    @click=${this._importSave}
+                  >
+                    ${this._t("imp_save").replace("{n}", String(n))}
+                  </button>`
+              : html`<div class="mealtext">${this._t("imp_none")}</div>`
+            : html`<textarea
+                  class="imptext"
+                  rows="8"
+                  aria-label=${this._t("imp_paste")}
+                  placeholder=${this._t("imp_paste")}
+                  .value=${imp.text}
+                  ?disabled=${imp.busy}
+                  @input=${(e: Event) =>
+                    (this._imp = { ...imp, text: (e.target as HTMLTextAreaElement).value })}
+                ></textarea>
+                ${
+                  (this.hass as any)?.user?.is_admin
+                    ? html`<label class="impfile">
+                        <span>📷 ${this._t("imp_photo")}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          ?disabled=${imp.busy}
+                          @change=${(e: Event) => {
+                            const f = (e.target as HTMLInputElement).files?.[0];
+                            this._imp = { ...this._imp!, file: f ?? undefined };
+                          }}
+                        />
+                        ${imp.file ? html`<small>${imp.file.name}</small>` : nothing}
+                      </label>`
+                    : nothing
+                }
+                <div class="mealday">${this._t("imp_hint")}</div>
+                ${imp.error ? html`<div class="imperr" role="alert">${imp.error}</div>` : nothing}
+                <button
+                  class="pingtopic impgo"
+                  ?disabled=${(!imp.text.trim() && !imp.file) || imp.busy}
+                  @click=${this._importFind}
+                >
+                  ${imp.busy ? this._t("imp_busy") : this._t("imp_find")}
+                </button>`
+        }
+        <button class="pingcancel" ?disabled=${imp.busy} @click=${close}>
+          ${this._t("cancel")}
+        </button>
+      </div>`;
+  }
+
+  private _hiddenMsg = "";
+
+  /** Do-not-disturb / focus is on for this person's phone. */
+  private _dnd(p: PersonConfig): boolean {
+    return !!p.dnd_entity && dndActive(this.hass.states[p.dnd_entity]?.state);
+  }
+
+  /** "home · since 17:10 · home in 12 min" – the parts that are switched on. */
+  private _statusText(p: PersonConfig): string {
+    const st = p.person ? this.hass.states[p.person] : undefined;
+    if (!st) return this._dnd(p) ? `🔕 ${this._t("dnd")}` : "";
+    const parts = [this._statusLabel(st.state)];
+    if (this._config.show_presence && st.last_changed) {
+      const since = new Date(st.last_changed);
+      if (!isNaN(since.getTime()) && since >= startOfDay(new Date()))
+        parts.push(`${this._t("since")} ${formatTime(this.hass, since)}`);
+    }
+    if (p.eta && st.state !== "home") {
+      const e = this.hass.states[p.eta];
+      const min = e ? etaMinutes(e.state, e.attributes?.unit_of_measurement) : undefined;
+      if (min !== undefined) parts.push(this._t("eta_home").replace("{n}", String(min)));
+    }
+    if (this._dnd(p)) parts.push(`🔕 ${this._t("dnd")}`);
+    return parts.join(" · ");
+  }
+
+  /** The phone of a person: configured, or found through the person's device trackers. */
+  private _notifyOf(p: PersonConfig): string | undefined {
+    if (p.notify !== "auto") return notifyService(p.notify);
+    if (!p.person) return undefined;
+    const trackers = this.hass.states[p.person]?.attributes?.device_trackers;
+    return guessNotify(trackers, (this.hass.services as any)?.notify ?? {});
+  }
+
+  private _pingBtn(i: number) {
+    const p = this._persons[i];
+    if (!this._notifyOf(p)) return nothing;
+    const name = this._personName(p, i);
+    return html`<button
+      class="pingbtn"
+      aria-label=${this._t("ping_to").replace("{name}", name)}
+      title=${this._t("ping_to").replace("{name}", name)}
+      @click=${(e: Event) => {
+        e.stopPropagation();
+        this._pingFor = i;
+      }}
+      @keydown=${(e: KeyboardEvent) => e.stopPropagation()}
+    >
+      📣
+    </button>`;
+  }
+
+  private get _pingTopics(): PingTopic[] {
+    const own = this._config.ping_topics;
+    const raw =
+      Array.isArray(own) && own.length
+        ? own.map(String)
+        : ["ping_t1", "ping_t2", "ping_t3", "ping_t4"].map((k) => this._t(k));
+    return raw.map(parseTopic).filter((t): t is PingTopic => !!t);
+  }
+
+  private async _sendPing(i: number, topic: PingTopic): Promise<void> {
+    const p = this._persons[i];
+    const service = this._notifyOf(p);
+    this._pingFor = undefined;
+    if (!service) return;
+    const name = this._personName(p, i);
+    const call = pingCall(
+      topic,
+      name,
+      this._config.title ?? this._t("board_title"),
+      { custom: this._t("ping_answer"), quick: [this._t("ping_q1"), this._t("ping_q2")] },
+      { quiet: this._dnd(p) },
+    );
+    try {
+      await this.hass.callService("notify", service, call);
+      this._haptic("success");
+      this._showToast(this._t("ping_sent").replace("{name}", name));
+    } catch (e) {
+      this._haptic("failure");
+      this._showToast(this._t("ping_failed"));
+    }
+  }
+
+  /**
+   * Haptic feedback in the Home Assistant app (iOS and Android). The app
+   * listens for this event on the window; a browser simply ignores it.
+   */
+  private _haptic(type: "success" | "failure" | "light" | "selection"): void {
+    this.dispatchEvent(new CustomEvent("haptic", { detail: type, bubbles: true, composed: true }));
+  }
+
+  /** Saving went wrong: a short buzz and the toast. */
+  private _fail(): void {
+    this._haptic("failure");
+    this._showToast(this._t("save_failed"));
+  }
+
+  private _showToast(text: string, action?: { label: string; run: () => void }): void {
+    this._toast = text;
+    this._toastAction = action;
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    // a toast with a button stays a little longer, so there is time to reach it
+    this._toastTimer = window.setTimeout(
+      () => {
+        this._toast = "";
+        this._toastAction = undefined;
+      },
+      action ? 6000 : 3500,
+    );
+  }
+
+  private _renderToast() {
+    const a = this._toastAction;
+    const btn = a
+      ? html`<button class="toastbtn" @click=${this._runToastAction}>${a.label}</button>`
+      : nothing;
+    return html`<div class="toast" role="status">${this._toast}${btn}</div>`;
+  }
+
+  private _runToastAction = (): void => {
+    const action = this._toastAction;
+    this._toast = "";
+    this._toastAction = undefined;
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    action?.run();
+  };
+
+  private _mealKey(r: RawEvent): string {
+    return `${r.calendar}|${toLocalDate(r.start)}|${r.summary}`;
+  }
+
+  /**
+   * With `mealie_entry`, a meal whose description lists no ingredients gets
+   * them from its Mealie recipe: the meal plan of that day names the recipe,
+   * the recipe its ingredients. Asked once per meal.
+   */
+  private async _loadMealie(r: RawEvent): Promise<void> {
+    const entry = this._config.mealie_entry;
+    const key = this._mealKey(r);
+    if (!entry || key in this._mealieIng || ingredientLines(r.description).length) return;
+    this._mealieIng = { ...this._mealieIng, [key]: null };
+    const ask = async (service: string, data: Record<string, unknown>) =>
+      (
+        await this.hass.callWS<{ response?: unknown }>({
+          type: "call_service",
+          domain: "mealie",
+          service,
+          service_data: { config_entry_id: entry, ...data },
+          return_response: true,
+        })
+      )?.response;
+    try {
+      const day = toLocalDate(r.start);
+      const plan = await ask("get_mealplan", { start_date: day, end_date: day });
+      const id = mealieRecipeId(plan, day, r.summary);
+      const list = id ? mealieIngredients(await ask("get_recipe", { recipe_id: id })) : [];
+      this._mealieIng = { ...this._mealieIng, [key]: list };
+    } catch (_e) {
+      this._mealieIng = { ...this._mealieIng, [key]: [] };
+    }
+  }
+
+  /** The ingredients of a meal and which of them are still missing on the list. */
+  private _mealNeeds(r: RawEvent): { all: string[]; missing: string[] } {
+    const own = ingredientLines(r.description);
+    const all = own.length ? own : (this._mealieIng[this._mealKey(r)] ?? []);
+    const shop = this._config.shopping_list;
+    const open = new Set(
+      (shop ? (this._tasks[shop] ?? []) : [])
+        .filter((t) => t.status === "needs_action")
+        .map((t) => t.summary.trim().toLowerCase()),
+    );
+    return { all, missing: all.filter((i) => !open.has(i.toLowerCase())) };
+  }
+
+  private _renderMeal() {
+    const r = this._meal!;
+    const close = () => (this._meal = undefined);
+    const shop = this._config.shopping_list;
+    const shopOk = !!shop && !!this.hass.states[shop];
+    const { all, missing } = this._mealNeeds(r);
+    const day = new Intl.DateTimeFormat(this.hass.locale?.language || undefined, {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    }).format(r.start);
+    const prose = (r.description ?? "")
+      .split(/\r?\n/)
+      .filter(
+        (l) =>
+          l.trim() &&
+          !all.some((i) => l.includes(i)) &&
+          !/^(zutaten|ingredients)\s*:?$/i.test(l.trim()),
+      )
+      .join("\n");
+    return html`<div class="backdrop" @click=${close}></div>
+      <div
+        class="pingmenu mealmenu"
+        role="dialog"
+        aria-modal="true"
+        aria-label=${r.summary}
+        @keydown=${(k: KeyboardEvent) => {
+          if (k.key === "Escape") close();
+        }}
+      >
+        <div class="pinghead"><span aria-hidden="true">🍽</span> ${r.summary}</div>
+        <div class="mealday">${day}</div>
+        ${prose ? html`<div class="mealtext">${prose}</div>` : nothing}
+        ${
+          this._mealieIng[this._mealKey(r)] === null
+            ? html`<div class="mealday" role="status">${this._t("meal_loading")}</div>`
+            : nothing
+        }
+        ${
+          all.length
+            ? html`<div class="meallabel">${this._t("meal_ingredients")}</div>
+                <ul class="mealing">
+                  ${all.map(
+                    (i) =>
+                      html`<li class=${missing.includes(i) ? "" : "have"}>
+                        ${i}${missing.includes(i) ? nothing : html` <small>✓</small>`}
+                      </li>`,
+                  )}
+                </ul>`
+            : nothing
+        }
+        ${
+          shopOk && all.length
+            ? html`<button
+                class="pingtopic mealshop"
+                ?disabled=${missing.length === 0}
+                @click=${() => this._mealShop(r)}
+              >
+                🛒
+                ${
+                  missing.length
+                    ? this._t("meal_to_list")
+                        .replace("{n}", String(missing.length))
+                        .replace("{list}", this._calLabel(shop!))
+                    : this._t("meal_all_there")
+                }
+              </button>`
+            : nothing
+        }
+        <button class="pingcancel" @click=${close}>${this._t("close")}</button>
+      </div>`;
+  }
+
+  /** Put what is missing onto the shopping list, one item per ingredient. */
+  private async _mealShop(r: RawEvent): Promise<void> {
+    const shop = this._config.shopping_list;
+    if (!shop) return;
+    const { missing } = this._mealNeeds(r);
+    this._meal = undefined;
+    try {
+      for (const item of missing) {
+        await this.hass.callService("todo", "add_item", { entity_id: shop, item });
+      }
+      this._taskSig[shop] = ""; // read the list again
+      this._maybeFetchTasks();
+      this._showToast(
+        this._t("meal_added")
+          .replace("{n}", String(missing.length))
+          .replace("{list}", this._calLabel(shop)),
+      );
+    } catch (_e) {
+      this._fail();
+    }
+  }
+
+  private _renderPing() {
+    const i = this._pingFor!;
+    const p = this._persons[i];
+    const name = this._personName(p, i);
+    const heading = this._t("ping_to").replace("{name}", name);
+    return html`<div class="backdrop" @click=${() => (this._pingFor = undefined)}></div>
+      <div
+        class="pingmenu"
+        role="dialog"
+        aria-modal="true"
+        aria-label=${heading}
+        @keydown=${(k: KeyboardEvent) => {
+          if (k.key === "Escape") this._pingFor = undefined;
+        }}
+      >
+        <div class="pinghead">${this._avatar(p, i)} ${heading}</div>
+        ${
+          this._dnd(p)
+            ? html`<div class="pingnote" role="note">
+                🔕 ${this._t("dnd_note").replace("{name}", name)}
+              </div>`
+            : nothing
+        }
+        ${this._pingTopics.map(
+          (t) =>
+            html`<button class="pingtopic" @click=${() => this._sendPing(i, t)}>
+              <span aria-hidden="true">${t.icon}</span> ${t.text}${
+                t.urgent ? html` <small>${this._t("ping_urgent")}</small>` : nothing
+              }${t.ask ? html` <small>${this._t("ping_asks")}</small>` : nothing}
+            </button>`,
+        )}
+        <button class="pingcancel" @click=${() => (this._pingFor = undefined)}>
+          ${this._t("cancel")}
+        </button>
+      </div>`;
+  }
+
+  /** The latest wall message, while it is fresh and not dismissed. */
+  private _wallMessage() {
+    const ent = this._config.message_entity;
+    const st = ent ? this.hass.states[ent] : undefined;
+    if (!st) return undefined;
+    const names = this._persons.map((p, i) => this._personName(p, i));
+    const msg = parseMessage(st.state, names);
+    if (!msg) return undefined;
+    const at = new Date(st.last_changed);
+    const hours = Number(this._config.message_hours ?? 3) || 3;
+    if (isNaN(at.getTime()) || Date.now() - at.getTime() > hours * 3600000) return undefined;
+    if (this._hiddenMsg === `${st.state}|${st.last_changed}`) return undefined;
+    return { ...msg, at, key: `${st.state}|${st.last_changed}` };
+  }
+
+  private _messageBanner(onSaver = false) {
+    const m = this._wallMessage();
+    if (!m) return nothing;
+    const p = m.personIdx !== undefined ? this._persons[m.personIdx] : undefined;
+    return html`<div class="wallmsg ${onSaver ? "onsaver" : ""}" role="status">
+      ${p ? this._avatar(p, m.personIdx!) : html`<span class="wallicon" aria-hidden="true">💬</span>`}
+      <span class="walltext">
+        ${m.name ? html`<b>${m.name}</b> ` : nothing}${m.text}
+        <small>${formatTime(this.hass, m.at)}</small>
+      </span>
+      ${
+        onSaver
+          ? nothing
+          : html`<button
+              class="wallclose"
+              aria-label=${this._t("message_hide")}
+              title=${this._t("message_hide")}
+              @click=${() => this._dismissMessage(m.key)}
+            >
+              ✕
+            </button>`
+      }
+    </div>`;
+  }
+
+  /** Clear the message for everyone; if that is not allowed, at least on this screen. */
+  private async _dismissMessage(key: string): Promise<void> {
+    this._hiddenMsg = key;
+    this.requestUpdate();
+    try {
+      await this.hass.callService("input_text", "set_value", {
+        entity_id: this._config.message_entity,
+        value: "",
+      });
+    } catch (e) {
+      // not allowed: stays hidden here
+    }
+  }
+
+  /**
+   * The `lists` option: todo lists side by side (shopping, household …).
+   * Each item has a box to check it off (with undo), each list a field to add.
+   */
+  private _listsBand() {
+    const lists = this._listEntities().filter((e) => this.hass.states[e]);
+    if (lists.length === 0) return nothing;
+    return html`<div class="lists">
+      ${lists.map((ent) => {
+        const st = this.hass.states[ent];
+        const name = String(st.attributes?.friendly_name ?? ent);
+        const open = (this._tasks[ent] ?? []).filter((t) => t.status === "needs_action");
+        const draft = this._listDraft[ent];
+        return html`<section class="list" aria-label=${name}>
+          <div class="listhead">
+            <span class="listname">${name}</span><span class="listcount">${open.length}</span>
+          </div>
+          <div class="listitems" role="list">
+            ${open.map(
+              (it) =>
+                html`<div class="listitem" role="listitem">
+                  <button
+                    class="taskbox check"
+                    aria-label="${this._t("task_check")}: ${it.summary}"
+                    title=${this._t("task_check")}
+                    @click=${() =>
+                      this._checkTask({ entity: ent, uid: it.uid, summary: it.summary }, true)}
+                  ></button>
+                  <span class="listtext"
+                    >${this._autoIcon(it.summary) ? `${this._autoIcon(it.summary)} ` : ""}${
+                      it.summary
+                    }</span
+                  >
+                </div>`,
+            )}
+          </div>
+          <form class="listform" @submit=${(e: Event) => this._listAdd(e, ent)}>
+            <input
+              aria-label="${this._t("list_add")}: ${name}"
+              placeholder="＋ ${this._t("list_add")}"
+              .value=${draft ?? ""}
+              @input=${(e: Event) =>
+                (this._listDraft = {
+                  ...this._listDraft,
+                  [ent]: (e.target as HTMLInputElement).value,
+                })}
+            />
+          </form>
+        </section>`;
+      })}
+    </div>`;
+  }
+
+  private async _listAdd(e: Event, entity: string): Promise<void> {
+    e.preventDefault();
+    const text = (this._listDraft[entity] ?? "").trim();
+    this._listDraft = { ...this._listDraft, [entity]: "" };
+    if (!text) return;
+    try {
+      await this.hass.callService("todo", "add_item", { entity_id: entity, item: text });
+      this._taskSig[entity] = ""; // read the list again
+      this._maybeFetchTasks();
+    } catch (_e) {
+      this._fail();
+    }
+  }
+
+  /** Notes of the pin board list, newest first. */
+  private _pinboard() {
+    const ent = this._config.pinboard;
+    if (!ent || !this.hass.states[ent]) return nothing;
+    const notes = (this._tasks[ent] ?? []).filter((t) => t.status === "needs_action");
+    const colors = ["#FEF08A", "#BBF7D0", "#BFDBFE", "#FBCFE8", "#FED7AA"];
+    return html`<div class="pinboard">
+      <div class="pinlist" role="list" aria-label=${this._t("pinboard")}>
+        ${notes.map(
+          (n, k) =>
+            html`<div
+              class="pin"
+              role="listitem"
+              style="--pin:${colors[k % colors.length]};--tilt:${((k % 3) - 1) * 1.2}deg"
+            >
+              <span class="pintext">${n.summary}</span>
+              <button
+                class="pindone"
+                aria-label=${`${this._t("pin_done")}: ${n.summary}`}
+                title=${this._t("pin_done")}
+                @click=${() => this._pinDone(ent, n.uid)}
+              >
+                ✓
+              </button>
+            </div>`,
+        )}
+      </div>
+      ${
+        this._pinDraft === undefined
+          ? html`<button class="pinadd" @click=${() => (this._pinDraft = "")}>
+              ＋ ${this._t("pin_add")}
+            </button>`
+          : html`<form class="pinform" @submit=${(e: Event) => this._pinSave(e, ent)}>
+              <input
+                class="pininput"
+                aria-label=${this._t("pin_add")}
+                .value=${this._pinDraft}
+                @input=${(e: Event) => (this._pinDraft = (e.target as HTMLInputElement).value)}
+                @keydown=${(k: KeyboardEvent) => {
+                  if (k.key === "Escape") this._pinDraft = undefined;
+                }}
+              />
+              <button type="submit" class="pinsave">${this._t("save")}</button>
+            </form>`
+      }
+    </div>`;
+  }
+
+  private async _pinDone(entity: string, uid: string): Promise<void> {
+    try {
+      await this.hass.callService("todo", "update_item", {
+        entity_id: entity,
+        item: uid,
+        status: "completed",
+      });
+      this._taskSig[entity] = ""; // read the list again
+      this._maybeFetchTasks();
+    } catch (e) {
+      this._fail();
+    }
+  }
+
+  private async _pinSave(e: Event, entity: string): Promise<void> {
+    e.preventDefault();
+    const text = (this._pinDraft ?? "").trim();
+    this._pinDraft = undefined;
+    if (!text) return;
+    try {
+      await this.hass.callService("todo", "add_item", { entity_id: entity, item: text });
+      this._taskSig[entity] = "";
+      this._maybeFetchTasks();
+    } catch (err) {
+      this._fail();
+    }
+  }
+
+  /** Where everyone really was today, from the history of their person entities (timeline only). */
+  private async _maybeFetchPresence(): Promise<void> {
+    if (!this._config.show_presence || this._view !== "timeline") return;
+    const ids = this._persons.map((p) => p.person).filter((e): e is string => !!e);
+    if (!ids.length) return;
+    const now = new Date();
+    const sig = ids.map((e) => this.hass.states[e]?.last_changed ?? "").join("|");
+    const key = `${toLocalDate(now)}|${sig}|${Math.floor(now.getTime() / 300000)}`;
+    if (key === this._presenceKey) return;
+    this._presenceKey = key;
+    const from = startOfDay(now);
+    try {
+      const res: any = await this.hass.callWS({
+        type: "history/history_during_period",
+        start_time: from.toISOString(),
+        end_time: now.toISOString(),
+        entity_ids: ids,
+        minimal_response: true,
+        no_attributes: true,
+        significant_changes_only: false,
+      });
+      const out: Record<string, PresenceSpan[]> = {};
+      for (const id of ids) out[id] = presenceSpans(res?.[id] ?? [], from, now);
+      this._presence = out;
+    } catch (e) {
+      this._presence = {};
+    }
+  }
+
+  /** A thin strip under a person's timeline row: home, away and named places, today. */
+  private _presenceStrip(p: PersonConfig, _i: number, day: number, startMin: number, px: number) {
+    if (!this._config.show_presence || !p.person || !this._isRealToday(day)) return nothing;
+    const spans = this._presence[p.person] ?? [];
+    if (!spans.length) return nothing;
+    return html`<div class="tlpresence" aria-hidden="true">
+      ${spans.map((s) => {
+        const a = s.from.getHours() * 60 + s.from.getMinutes();
+        const b = s.to.getHours() * 60 + s.to.getMinutes() || 1440;
+        const left = Math.max(0, (a - startMin) * px);
+        const width = Math.max(0, (b - startMin) * px - left);
+        if (width <= 0) return nothing;
+        const bg =
+          s.state === "home"
+            ? "var(--success-color, #22c55e)"
+            : s.state === "not_home"
+              ? "var(--secondary-text-color, #888)"
+              : "var(--info-color, #3b82f6)"; // a named place – never mistaken for home
+        return html`<span
+          style="left:${left}px;width:${width}px;background:${bg}"
+          title="${this._statusLabel(s.state)} ${formatTime(this.hass, s.from)}–${formatTime(
+            this.hass,
+            s.to,
+          )}"
+        ></span>`;
+      })}
+    </div>`;
+  }
+
+  /** Push upcoming rides to the driver's phone, and take them away again. */
+  private _ridePush(): void {
+    const lead = Number(this._config?.ride_push) || 0;
+    if (lead <= 0 || !this._ridesOn || !this.hass) return;
+    const now = Date.now();
+    let sent: Record<string, { home: boolean; until: number; service: string }> = {};
+    try {
+      sent = JSON.parse(localStorage.getItem("fb-ride-push") ?? "{}") || {};
+    } catch (e) {
+      sent = {};
+    }
+    let changed = false;
+    for (const r of this._rawAll) {
+      if (r.allDay || this._rideDriver(r) == null) continue;
+      const d = findDriver(r, this._drivers);
+      const driver = d === undefined ? undefined : this._persons[d];
+      const service = driver ? this._notifyOf(driver) : undefined;
+      if (!driver || !service) continue;
+      const key = `${r.uid ?? r.summary}-${r.start.getTime()}`.replace(/[^\w-]/g, "");
+      const start = r.start.getTime();
+      if (!sent[key] && start - lead * 60000 <= now && now < start) {
+        const home = driver.person ? this.hass.states[driver.person]?.state === "home" : false;
+        const call = rideCall(
+          key,
+          `🚗 ${r.summary}`,
+          `${formatTime(this.hass, r.start)}${r.location ? ` · ${r.location}` : ""}`,
+          r.start,
+        );
+        this.hass.callService("notify", service, call).catch(() => undefined);
+        sent[key] = { home, until: start + 10 * 60000, service };
+        changed = true;
+      }
+    }
+    // gone: the driver left home, or the ride has started a while ago
+    for (const [key, s] of Object.entries(sent)) {
+      const driverLeft = s.home && this._leftHome(s.service);
+      if (now > s.until || driverLeft) {
+        this.hass.callService("notify", s.service, clearCall(key)).catch(() => undefined);
+        delete sent[key];
+        changed = true;
+      }
+    }
+    if (changed) {
+      try {
+        localStorage.setItem("fb-ride-push", JSON.stringify(sent));
+      } catch (e) {
+        // no storage: a reload may push once more, the tag keeps it a single notification
+      }
+    }
+  }
+
+  /** The person whose phone this is has left home. */
+  private _leftHome(service: string): boolean {
+    const p = this._persons.find((x) => this._notifyOf(x) === service);
+    const st = p?.person ? this.hass.states[p.person]?.state : undefined;
+    return st !== undefined && st !== "home";
+  }
+
   private _statusLabel(state: string): string {
     if (state === "home") return this._t("status_home");
     if (state === "not_home") return this._t("status_away");
@@ -3914,14 +5915,19 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
   }
 
   private _openCreate(idx: number, day: number, startMin?: number): void {
-    this._openCreateForDate(idx, this._dateForDay(day), startMin);
+    this._openCreateAt(idx, startOfDay(this._dateForDay(day)), startMin);
   }
 
-  private _openCreateForDate(idx: number, date: Date, startMin?: number): void {
+  /** The new-event dialog for a person on a date; `init` fills fields (quick add). */
+  private _openCreateAt(
+    idx: number,
+    base: Date,
+    startMin?: number,
+    init: Partial<DialogState> = {},
+  ): void {
     const p = this._persons[idx];
     const writable = this._writableCals(p);
     if (writable.length === 0) return;
-    const base = startOfDay(date);
     const sMin = startMin ?? Math.max(this._startMin, 9 * 60);
     // wall-clock minutes, not ms after midnight: on the day the clocks change
     // that would propose 8:00 or 10:00 for a 9:00 slot
@@ -3944,10 +5950,12 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       recurrenceRange: "",
       repeat: "",
       repeatUntil: "",
+      ...init,
     };
   }
 
   private _openEvent(e: BoardEvent): void {
+    this._qr = undefined;
     const raw: RawEvent = e.ref;
     if (raw.private) return; // nothing to show, and editing would overwrite the real title
     const cal = raw.calendar;
@@ -3965,7 +5973,9 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       repeatUntil: "",
       canUpdate,
       canDelete,
-      summary: raw.summary,
+      // the real title, not the cleaned-up one shown on the board
+      // (strip_prefix, replace_patterns and title_field change only the view)
+      summary: raw.source ?? raw.summary,
       location: raw.location ?? "",
       description: raw.description ?? "",
       allDay: raw.allDay,
@@ -4150,6 +6160,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     try {
       const event = this._buildPayload(d);
       if (d.mode === "create") {
+        event.summary = this._withFlag(d.personIdx, d.calendar, event.summary);
         await this.hass.callWS({ type: "calendar/event/create", entity_id: d.calendar, event });
       } else {
         await this.hass.callWS({
@@ -4162,6 +6173,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         });
       }
       this._dialog = undefined;
+      this._haptic("success");
       await this._refetch();
     } catch (e: any) {
       this._dialog = { ...d, busy: false, error: e?.message || this._t("save_failed") };
@@ -4181,6 +6193,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
         recurrence_range: d.recurring ? d.recurrenceRange : "",
       });
       this._dialog = undefined;
+      this._haptic("success");
       await this._refetch();
     } catch (e: any) {
       this._dialog = { ...d, busy: false, error: e?.message || this._t("delete_failed") };
@@ -4189,6 +6202,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
 
   private _closeDialog(): void {
     this._dialog = undefined;
+    this._qr = undefined;
   }
 
   private _renderDialog() {
@@ -4292,7 +6306,9 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
                           (e.target as HTMLSelectElement).value as RepeatFreq,
                         )}
                     >
-                      ${(["", "DAILY", "WEEKLY", "MONTHLY", "YEARLY"] as RepeatFreq[]).map(
+                      ${(
+                        ["", "DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "YEARLY"] as RepeatFreq[]
+                      ).map(
                         (f) =>
                           html`<option value=${f} ?selected=${d.repeat === f}>
                             ${this._t(`repeat_${f.toLowerCase() || "none"}`)}
@@ -4381,6 +6397,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
           }
           ${readOnly ? html`<div class="ro-note">${this._t("read_only")}</div>` : nothing}
           ${d.error ? html`<div class="dlg-error">${d.error}</div>` : nothing}
+          ${this._config.event_qr && d.mode === "edit" ? this._dialogQr(d) : nothing}
 
           <div class="dlg-actions">
             ${
@@ -4407,6 +6424,63 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     `;
   }
 
+  /** "On the phone": a QR code with the event, or the way to its place. */
+  private _dialogQr(d: DialogState) {
+    const place = d.location.trim();
+    const kind = this._qr === "map" && place ? "map" : this._qr;
+    let qr: { size: number; path: string } | undefined;
+    if (kind === "event") {
+      const start = d.allDay ? new Date(`${d.start}T00:00:00`) : new Date(d.start);
+      const end = d.allDay ? addDays(new Date(`${d.end}T00:00:00`), 1) : new Date(d.end);
+      if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
+        qr = qrPath(
+          eventVCal({
+            summary: d.summary.trim() || this._t("default_title"),
+            start,
+            end,
+            allDay: d.allDay,
+            location: place,
+            description: d.description,
+          }),
+        );
+      }
+    } else if (kind === "map") {
+      qr = qrPath(this._mapUrl(place));
+    }
+    const pick = (k: "event" | "map") => (this._qr = this._qr === k ? undefined : k);
+    return html`<div class="dlg-qr">
+      <div class="qrbtns">
+        <button class="ghost" aria-pressed=${kind === "event"} @click=${() => pick("event")}>
+          📱 ${this._t("qr_event")}
+        </button>
+        ${
+          place
+            ? html`<button class="ghost" aria-pressed=${kind === "map"} @click=${() => pick("map")}>
+                🧭 ${this._t("qr_map")}
+              </button>`
+            : nothing
+        }
+      </div>
+      ${
+        qr
+          ? html`<svg
+                class="qrcode"
+                role="img"
+                aria-label=${kind === "map" ? this._t("qr_map") : this._t("qr_event")}
+                viewBox="-4 -4 ${qr.size + 8} ${qr.size + 8}"
+                shape-rendering="crispEdges"
+              >
+                <rect x="-4" y="-4" width=${qr.size + 8} height=${qr.size + 8} fill="#fff" />
+                <path d=${qr.path} fill="#000" />
+              </svg>
+              <div class="qrhint">
+                ${this._t(kind === "map" ? "qr_map_hint" : "qr_event_hint")}
+              </div>`
+          : nothing
+      }
+    </div>`;
+  }
+
   /* ---- styles (theme-aware) ------------------------------------ */
   static styles = css`
     :host {
@@ -4419,6 +6493,14 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
          drops below a readable contrast there (2.8:1 in dark mode), so derive
          it from the primary text colour instead */
       --fb-soft-text: color-mix(in srgb, var(--primary-text-color, #212121) 85%, transparent);
+      /* small grey text (agenda times and places, weather chips): a step
+         towards the primary text, so it stays readable on tinted rows and
+         grey chips too (4.5:1) */
+      --fb-small-text: color-mix(
+        in srgb,
+        var(--secondary-text-color, #727272) 80%,
+        var(--primary-text-color, #212121)
+      );
       /* customization tokens — override via theme or card-mod */
       --fb-accent: var(--primary-color);
       --fb-now-color: var(--error-color, #ff5252);
@@ -4449,7 +6531,9 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     :host([fixed-height]) ha-card > * {
       flex: none;
     }
-    :host([fixed-height]) ha-card > :is(.board, .tlwrap, .weekwrap, .monthwrap, .agenda, .now) {
+    :host([fixed-height])
+      ha-card
+      > :is(.board, .tlwrap, .weekwrap, .monthwrap, .agenda, .tasksview, .now) {
       flex: 1 1 0;
       min-height: 0;
       max-height: none;
@@ -4458,6 +6542,16 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     :host([fixed-height]) ha-card.saver {
       min-height: 0;
     }
+    /* background_image: the picture, with the card colour laid over it.
+       Doubled class: it must win over the backgrounds of the ready-made styles. */
+    :host ha-card.hasbg.hasbg {
+      background:
+        linear-gradient(
+          color-mix(in srgb, var(--card-background-color, #fff) var(--fb-bg-dim), transparent),
+          color-mix(in srgb, var(--card-background-color, #fff) var(--fb-bg-dim), transparent)
+        ),
+        var(--fb-bg-image) center / cover no-repeat;
+    }
     .top {
       display: flex;
       align-items: center;
@@ -4465,6 +6559,395 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       padding: 12px 16px;
       border-bottom: 1px solid var(--divider-color);
     }
+    /* ---- ready-made looks (style:) ------------------------------
+       Complete designs: a drawn scene behind the board (CSS/SVG, a few
+       bytes, no photos), their own surface and text colours, type,
+       event cards and avatar rings. Classic keeps the HA theme. */
+    :host([fbstyle]) ha-card {
+      display: block; /* it is in Home Assistant; say so for any other host */
+      background-color: var(--fb-scene-base, var(--card-background-color));
+      background-image: var(--fb-scene, none);
+      background-size: var(--fb-scene-size, auto);
+    }
+    :host([fbstyle]) .event,
+    :host([fbstyle]) .tlbar {
+      box-shadow: var(--fb-event-shadow, none);
+    }
+    :host([fbstyle]) .avatar {
+      box-shadow: var(--fb-avatar-ring, none);
+    }
+
+    /* Planner: a dotted notebook page, serif headings, index cards */
+    :host([fbstyle="planner"]) {
+      --fb-scene-base: #fbf8f1;
+      --fb-scene: radial-gradient(circle, #d6ccb6 1px, transparent 1.4px);
+      --fb-scene-size: 18px 18px;
+      --card-background-color: #fbf8f1;
+      --ha-card-background: #fbf8f1;
+      --primary-background-color: #f3eee2;
+      --secondary-background-color: #efe8d8;
+      --primary-text-color: #2b2620;
+      --secondary-text-color: #675d4e;
+      --divider-color: #e2d9c6;
+      --primary-color: #b4473a;
+      --text-primary-color: #fff;
+      --fb-accent: #b4473a;
+      --fb-now-color: #b4473a;
+      --fb-soft-text: #4a4237;
+      --fb-radius: 4px;
+      --fb-radius-sm: 3px;
+      --fb-fill: 0%;
+      --fb-fill-chip: 14%;
+      --fb-event-shadow: 0 1px 2px rgba(70, 50, 20, 0.12), 0 3px 8px rgba(70, 50, 20, 0.1);
+      --fb-avatar-ring: 0 0 0 2px #fff, 0 1px 4px rgba(70, 50, 20, 0.25);
+      --fb-title-size: 19px;
+    }
+    :host([fbstyle="planner"]) :is(.title, .nowclock, .pname, .nname, .dayhead, .weeknav) {
+      font-family: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", serif;
+    }
+    :host([fbstyle="planner"]) .event {
+      border-top: 3px solid var(--pc);
+    }
+
+    /* Clear: a calm system look - grouped background, white inset panels,
+       system type, soft tinted events, a translucent bar; light and dark
+       follow Home Assistant's mode */
+    :host([fbstyle="clear"]) {
+      --fb-scene-base: #f2f2f7;
+      --card-background-color: #ffffff;
+      --ha-card-background: #ffffff;
+      --primary-background-color: #f2f2f7;
+      --secondary-background-color: rgba(118, 118, 128, 0.12);
+      --primary-text-color: #000000;
+      --secondary-text-color: #6c6c70;
+      --divider-color: rgba(60, 60, 67, 0.16);
+      /* the increased-contrast system blue: small blue text stays readable */
+      --primary-color: #1e6ef4;
+      --text-primary-color: #ffffff;
+      --fb-accent: #1e6ef4;
+      --fb-now-color: #ff383c;
+      --fb-soft-text: #3a3a3c;
+      --fb-hourline: rgba(60, 60, 67, 0.12);
+      --fb-halfhour: rgba(60, 60, 67, 0.05);
+      --fb-row-shade: transparent;
+      --fb-fill: 16%;
+      --fb-fill-chip: 18%;
+      --fb-radius: 9px;
+      --fb-radius-sm: 6px;
+      --fb-panel: #ffffff;
+      --fb-bar: rgba(249, 249, 249, 0.82);
+      --fb-seg: rgba(118, 118, 128, 0.12);
+      --fb-seg-on: #ffffff;
+      --fb-avatar-ring: 0 0 0 2px #ffffff, 0 1px 3px rgba(0, 0, 0, 0.12);
+      --fb-title-size: 22px;
+      --fb-name-size: 13px;
+      font-family:
+        -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue",
+        system-ui, sans-serif;
+    }
+    :host([fbstyle="clear"][fbdark]) {
+      --fb-scene-base: #000000;
+      --card-background-color: #1c1c1e;
+      --ha-card-background: #1c1c1e;
+      --primary-background-color: #000000;
+      --secondary-background-color: rgba(118, 118, 128, 0.24);
+      --primary-text-color: #ffffff;
+      --secondary-text-color: #98989f;
+      --divider-color: rgba(84, 84, 88, 0.6);
+      --primary-color: #0091ff;
+      --fb-accent: #0091ff;
+      --fb-now-color: #ff4245;
+      --fb-soft-text: #e5e5ea;
+      --fb-hourline: rgba(84, 84, 88, 0.45);
+      --fb-halfhour: rgba(84, 84, 88, 0.2);
+      --fb-fill: 30%;
+      --fb-fill-chip: 32%;
+      --fb-panel: #1c1c1e;
+      --fb-bar: rgba(22, 22, 24, 0.8);
+      --fb-seg: rgba(118, 118, 128, 0.24);
+      --fb-seg-on: #636366;
+      --fb-avatar-ring: 0 0 0 2px #1c1c1e;
+    }
+    :host([fbstyle="clear"]) ha-card {
+      border: none;
+      border-radius: 22px;
+      box-shadow: none;
+    }
+    :host([fbstyle="clear"]) .top {
+      position: sticky;
+      top: 0;
+      z-index: 8;
+      background: var(--fb-bar);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      border-bottom: 0.5px solid var(--divider-color);
+      padding: 14px 20px;
+    }
+    :host([fbstyle="clear"]) .title {
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    /* the view switch as a segmented control */
+    :host([fbstyle="clear"]) .switch {
+      background: var(--fb-seg);
+      border-radius: 9px;
+      padding: 2px;
+      gap: 0;
+    }
+    :host([fbstyle="clear"]) .switch button {
+      border-radius: 7px;
+      font-weight: 500;
+      color: var(--primary-text-color);
+      background: transparent;
+    }
+    :host([fbstyle="clear"]) .switch button.on {
+      background: var(--fb-seg-on);
+      color: var(--primary-text-color);
+      font-weight: 600;
+      box-shadow:
+        0 3px 8px rgba(0, 0, 0, 0.12),
+        0 3px 1px rgba(0, 0, 0, 0.04);
+    }
+    /* content on inset panels, like grouped lists */
+    :host([fbstyle="clear"]) :is(.board, .tlwrap, .weekwrap, .monthwrap, .agenda) {
+      background: var(--fb-panel);
+      border-radius: 14px;
+      margin: 0 12px 12px;
+    }
+    :host([fbstyle="clear"]) .focus {
+      padding: 10px 12px;
+    }
+    :host([fbstyle="clear"]) .event,
+    :host([fbstyle="clear"]) .wchip {
+      border-left: 3px solid var(--pc);
+      font-weight: 600;
+    }
+    :host([fbstyle="clear"]) :is(.pname, .nname) {
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    /* Blueprint: an architect's drawing, major and minor grid, technical type */
+    :host([fbstyle="blueprint"]) {
+      --fb-scene-base: #123a63;
+      --fb-scene:
+        linear-gradient(rgba(198, 222, 255, 0.16) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(198, 222, 255, 0.16) 1px, transparent 1px),
+        linear-gradient(rgba(198, 222, 255, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(198, 222, 255, 0.06) 1px, transparent 1px);
+      --fb-scene-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
+      --card-background-color: #123a63;
+      --ha-card-background: #123a63;
+      --primary-background-color: #0f3155;
+      --secondary-background-color: rgba(255, 255, 255, 0.08);
+      --primary-text-color: #eef5ff;
+      --secondary-text-color: #b3cbe6;
+      --divider-color: rgba(198, 222, 255, 0.28);
+      --primary-color: #f6c445;
+      --text-primary-color: #10233a;
+      --fb-accent: #f6c445;
+      --fb-now-color: #ff8a65;
+      --fb-soft-text: #d5e4f6;
+      --fb-hourline: rgba(198, 222, 255, 0.24);
+      --fb-halfhour: rgba(198, 222, 255, 0.1);
+      --fb-row-shade: rgba(255, 255, 255, 0.03);
+      --fb-radius: 2px;
+      --fb-radius-sm: 2px;
+      --fb-fill: 14%;
+      --fb-fill-chip: 18%;
+      --fb-avatar-ring: 0 0 0 1.5px #eef5ff;
+    }
+    :host([fbstyle="blueprint"])
+      :is(.title, .nowclock, .etime, .hour, .tlhours, .nuntil, .weeknav) {
+      font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+      letter-spacing: 0.02em;
+    }
+    :host([fbstyle="blueprint"]) .title {
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+    }
+    :host([fbstyle="blueprint"]) :is(.event, .tlbar) {
+      outline: 1.5px solid var(--pc, currentColor);
+      outline-offset: -1.5px;
+    }
+
+    /* Aurora: soft colour clouds behind frosted surfaces */
+    :host([fbstyle="aurora"]) {
+      --fb-scene-base: #f3f1fb;
+      --fb-scene:
+        radial-gradient(at 12% 8%, #c4b5fd 0, transparent 46%),
+        radial-gradient(at 88% 4%, #99f6e4 0, transparent 42%),
+        radial-gradient(at 72% 92%, #fbcfe8 0, transparent 46%),
+        radial-gradient(at 8% 88%, #bfdbfe 0, transparent 42%);
+      --fb-scene-size: 100% 100%;
+      --card-background-color: rgba(255, 255, 255, 0.62);
+      --ha-card-background: rgba(255, 255, 255, 0.62);
+      --primary-background-color: #f3f1fb;
+      --secondary-background-color: rgba(255, 255, 255, 0.5);
+      --primary-text-color: #1d1b2f;
+      --secondary-text-color: #4a4566;
+      --divider-color: rgba(40, 30, 90, 0.12);
+      --primary-color: #6d28d9;
+      --text-primary-color: #fff;
+      --fb-accent: #6d28d9;
+      --fb-soft-text: #34304d;
+      --fb-radius: 14px;
+      --fb-radius-sm: 10px;
+      --fb-fill: 34%;
+      --fb-fill-chip: 30%;
+      --fb-event-shadow: 0 4px 14px rgba(80, 60, 160, 0.14);
+      --fb-avatar-ring: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 4px 10px rgba(80, 60, 160, 0.25);
+    }
+
+    /* Concrete & wood: calm materials, square edges, a wooden header */
+    :host([fbstyle="concrete"]) {
+      --fb-scene-base: #d9d6d0;
+      --fb-scene: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35 0 0 0 0 .34 0 0 0 0 .32 0 0 0 .5 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+      --fb-scene-size: 240px 240px;
+      --card-background-color: #efede9;
+      --ha-card-background: #efede9;
+      --primary-background-color: #e6e3de;
+      --secondary-background-color: #e3e0da;
+      --primary-text-color: #24221f;
+      --secondary-text-color: #5a554d;
+      --divider-color: rgba(0, 0, 0, 0.12);
+      --primary-color: #8a5230;
+      --text-primary-color: #fff;
+      --fb-accent: #8a5230;
+      --fb-now-color: #b5462e;
+      --fb-soft-text: #3d3934;
+      --fb-radius: 0px;
+      --fb-radius-sm: 0px;
+      --fb-fill: 0%;
+      --fb-fill-chip: 10%;
+      --fb-event-shadow: 0 1px 0 rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
+      --fb-avatar-ring: 0 0 0 2px #efede9;
+    }
+    :host([fbstyle="concrete"]) ha-card {
+      font-family: "Avenir Next", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    }
+    :host([fbstyle="concrete"]) .top {
+      background-color: #8d5b37;
+      background-image:
+        url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='120'><filter id='w'><feTurbulence type='fractalNoise' baseFrequency='.004 .18' numOctaves='3' seed='7'/><feColorMatrix values='0 0 0 0 .38 0 0 0 0 .22 0 0 0 0 .1 0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23w)'/></svg>"),
+        linear-gradient(180deg, #a06a42, #7e4f2e);
+      background-size:
+        600px 100%,
+        auto;
+      border-bottom: none;
+    }
+    :host([fbstyle="concrete"]) .top .title {
+      color: #fff7ec;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    :host([fbstyle="concrete"]) .top .switch {
+      background: rgba(255, 247, 236, 0.92);
+    }
+
+    /* Night: a starry sky, glowing event edges */
+    :host([fbstyle="night"]) {
+      --fb-scene-base: #0d1230;
+      --fb-scene:
+        url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='320' height='320'><circle cx='231' cy='286' r='1' fill='%23fff' opacity='0.9'/><circle cx='260' cy='300' r='0.7' fill='%23fff' opacity='0.5'/><circle cx='262' cy='243' r='1.5' fill='%23fff' opacity='0.5'/><circle cx='48' cy='228' r='0.8' fill='%23fff' opacity='0.5'/><circle cx='46' cy='275' r='1.5' fill='%23fff' opacity='0.35'/><circle cx='304' cy='202' r='1' fill='%23fff' opacity='0.5'/><circle cx='319' cy='7' r='1.2' fill='%23fff' opacity='0.35'/><circle cx='30' cy='18' r='0.7' fill='%23fff' opacity='0.5'/><circle cx='307' cy='15' r='1' fill='%23fff' opacity='0.7'/><circle cx='225' cy='302' r='0.7' fill='%23fff' opacity='0.5'/><circle cx='150' cy='255' r='0.6' fill='%23fff' opacity='0.35'/><circle cx='234' cy='142' r='1' fill='%23fff' opacity='0.35'/><circle cx='130' cy='161' r='0.7' fill='%23fff' opacity='0.7'/><circle cx='15' cy='35' r='1.2' fill='%23fff' opacity='0.35'/><circle cx='205' cy='55' r='0.8' fill='%23fff' opacity='0.9'/><circle cx='34' cy='8' r='1.5' fill='%23fff' opacity='0.35'/><circle cx='109' cy='107' r='0.6' fill='%23fff' opacity='0.9'/><circle cx='192' cy='203' r='1' fill='%23fff' opacity='0.35'/><circle cx='289' cy='101' r='1.5' fill='%23fff' opacity='0.7'/><circle cx='172' cy='44' r='0.8' fill='%23fff' opacity='0.7'/><circle cx='7' cy='209' r='0.6' fill='%23fff' opacity='0.5'/><circle cx='126' cy='51' r='0.6' fill='%23fff' opacity='0.35'/><circle cx='238' cy='249' r='0.7' fill='%23fff' opacity='0.5'/><circle cx='229' cy='260' r='0.7' fill='%23fff' opacity='0.5'/><circle cx='214' cy='196' r='0.6' fill='%23fff' opacity='0.9'/><circle cx='215' cy='108' r='0.6' fill='%23fff' opacity='0.7'/><circle cx='303' cy='155' r='0.6' fill='%23fff' opacity='0.5'/><circle cx='95' cy='201' r='1.2' fill='%23fff' opacity='0.35'/><circle cx='21' cy='74' r='0.7' fill='%23fff' opacity='0.9'/><circle cx='132' cy='4' r='1.2' fill='%23fff' opacity='0.7'/><circle cx='151' cy='197' r='0.6' fill='%23fff' opacity='0.35'/><circle cx='46' cy='106' r='1.2' fill='%23fff' opacity='0.5'/><circle cx='7' cy='307' r='0.8' fill='%23fff' opacity='0.7'/><circle cx='318' cy='232' r='0.7' fill='%23fff' opacity='0.9'/></svg>"),
+        radial-gradient(ellipse at 80% 0%, rgba(139, 156, 255, 0.25), transparent 55%),
+        linear-gradient(160deg, #0b1026 0%, #1b1446 100%);
+      --fb-scene-size: 320px 320px, 100% 100%, 100% 100%;
+      --card-background-color: rgba(20, 24, 58, 0.78);
+      --ha-card-background: rgba(20, 24, 58, 0.78);
+      --primary-background-color: #0d1230;
+      --secondary-background-color: rgba(255, 255, 255, 0.08);
+      --primary-text-color: #eceefa;
+      --secondary-text-color: #aeb4d6;
+      --divider-color: rgba(255, 255, 255, 0.12);
+      --primary-color: #8b9cff;
+      --text-primary-color: #0d1230;
+      --fb-accent: #8b9cff;
+      --fb-now-color: #ff8a8a;
+      --fb-soft-text: #d6daf2;
+      --fb-hourline: rgba(255, 255, 255, 0.1);
+      --fb-halfhour: rgba(255, 255, 255, 0.04);
+      --fb-fill: 24%;
+      --fb-fill-chip: 26%;
+      --fb-radius: 10px;
+      --fb-avatar-ring: 0 0 0 2px rgba(139, 156, 255, 0.6), 0 0 12px rgba(139, 156, 255, 0.45);
+    }
+    :host([fbstyle="night"]) :is(.event, .tlbar) {
+      box-shadow:
+        0 0 0 1px color-mix(in srgb, var(--pc, #8b9cff) 55%, transparent),
+        0 0 14px color-mix(in srgb, var(--pc, #8b9cff) 30%, transparent);
+    }
+
+    /* translucent surfaces: headers that stay put need body and blur */
+    :host(:is([fbstyle="aurora"], [fbstyle="night"]))
+      :is(
+        .header-row,
+        .allday-row,
+        .axis,
+        .axis-spacer,
+        .corner,
+        .tlhead,
+        .tlperson,
+        .tlcorner,
+        .wday,
+        .wphead,
+        .monthhead,
+        .agenda-date
+      ) {
+      background: color-mix(in srgb, var(--primary-background-color) 88%, transparent);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+    }
+
+    /* High contrast: no tint, a full outline in the person's colour */
+    :host([fbstyle="contrast"]) {
+      --fb-fill: 0%;
+      --fb-fill-chip: 0%;
+      --fb-radius: 4px;
+      --fb-radius-sm: 4px;
+      --fb-event-size: 13px;
+      --fb-time-size: 11px;
+      --fb-past-opacity: 0.7;
+      --fb-hourline: var(--primary-text-color, #212121);
+      --fb-soft-text: var(--primary-text-color, #212121);
+    }
+    :host([fbstyle="contrast"]) .event,
+    :host([fbstyle="contrast"]) .tlbar {
+      outline: 2px solid var(--pc, currentColor);
+      outline-offset: -2px;
+      font-weight: 600;
+    }
+    :host([fbstyle="contrast"]) .nowline {
+      border-top-width: 3px;
+    }
+
+    /* simple: big type and big targets for grandparents and kids */
+    :host([simple]) {
+      --fb-title-size: 22px;
+      --fb-name-size: 17px;
+      --fb-event-size: 16px;
+      --fb-time-size: 13px;
+      --fb-chip-size: 15px;
+      --fb-avatar-size: 48px;
+      --fb-event-pad: 8px 10px;
+      --fb-head-pad: 10px 6px;
+    }
+    :host([simple]) .taskbox.check {
+      width: 26px;
+      height: 26px;
+      line-height: 23px;
+      font-size: 15px;
+    }
+    :host([simple]) .titem,
+    :host([simple]) .listitem {
+      font-size: 17px;
+    }
+    :host([simple]) .switch button {
+      font-size: 17px;
+      padding: 10px 18px;
+    }
+
     /* one-switch compact density */
     :host([compact]) {
       --fb-title-size: 14px;
@@ -4530,6 +7013,359 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     }
     .eride.none {
       color: var(--error-color, #db4437);
+    }
+    /* ---- companion app ---- */
+    /* the day header cell takes the column width; the head inside fills it */
+    .pcell {
+      position: relative;
+      display: flex;
+      flex: 1 1 0;
+      min-width: var(--fb-col-min, 120px);
+    }
+    .pcell:has(> .phead.off) {
+      flex: 0 0 48px;
+      min-width: 48px;
+    }
+    .pcell > .phead {
+      flex: 1;
+      min-width: 0;
+    }
+    .pcell > .pingbtn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+    }
+    .pingbtn {
+      border: none;
+      background: color-mix(in srgb, var(--fb-accent, #03a9f4) 14%, transparent);
+      border-radius: 999px;
+      padding: 2px 7px;
+      margin-left: 4px;
+      font-size: 13px;
+      cursor: pointer;
+      line-height: 1.4;
+    }
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.35);
+      z-index: 20;
+    }
+    .pingmenu {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 21;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 260px;
+      max-width: calc(100vw - 32px);
+      padding: 16px;
+      border-radius: 16px;
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color);
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+    }
+    .pinghead {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .pingtopic,
+    .pingcancel {
+      text-align: left;
+      border: 1px solid var(--divider-color);
+      background: var(--secondary-background-color);
+      color: var(--primary-text-color);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font: inherit;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    button.famchip.meal {
+      font-family: inherit;
+      cursor: pointer;
+    }
+    button.famchip.meal:hover,
+    button.famchip.meal:focus-visible {
+      border-style: solid;
+    }
+    .impmenu {
+      width: min(520px, calc(100vw - 32px));
+      max-height: calc(100vh - 48px);
+      overflow: auto;
+    }
+    .imptext {
+      font: inherit;
+      font-size: 14px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--divider-color);
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color);
+      resize: vertical;
+    }
+    .impfile {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+    }
+    .impfile input {
+      font: inherit;
+      font-size: 13px;
+      max-width: 100%;
+    }
+    .impfile small {
+      color: var(--secondary-text-color);
+    }
+    .imperr {
+      color: var(--error-color, #db4437);
+      font-size: 13px;
+    }
+    .impgo {
+      text-align: center;
+      font-weight: 600;
+    }
+    .impgo:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .impfound {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .improw {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: var(--secondary-background-color);
+    }
+    .improw input {
+      width: 20px;
+      height: 20px;
+    }
+    .impwhat {
+      display: flex;
+      flex-direction: column;
+      font-size: 14px;
+      font-weight: 600;
+      min-width: 0;
+    }
+    .impwhat small {
+      font-weight: 400;
+      color: var(--secondary-text-color);
+    }
+    .improw select {
+      font: inherit;
+      font-size: 13px;
+      padding: 4px;
+      border-radius: 6px;
+      border: 1px solid var(--divider-color);
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color);
+    }
+    .mealmenu {
+      max-width: min(440px, calc(100vw - 32px));
+    }
+    .mealday,
+    .meallabel {
+      font-size: 13px;
+      color: var(--secondary-text-color);
+    }
+    .meallabel {
+      font-weight: 600;
+      margin-top: 4px;
+    }
+    .mealtext {
+      font-size: 14px;
+      white-space: pre-line;
+    }
+    .mealing {
+      margin: 0;
+      padding-left: 20px;
+      font-size: 14px;
+      max-height: 40vh;
+      overflow: auto;
+    }
+    .mealing li.have {
+      color: var(--secondary-text-color);
+    }
+    .mealshop:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .pingnote {
+      font-size: 13px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--secondary-background-color);
+    }
+    .pingtopic small {
+      color: var(--secondary-text-color);
+    }
+    .pingcancel {
+      text-align: center;
+      background: transparent;
+    }
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      z-index: 22;
+      background: #222;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 14px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    }
+    .wallmsg {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 8px 16px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: color-mix(
+        in srgb,
+        var(--fb-accent, #03a9f4) 14%,
+        var(--card-background-color, #fff)
+      );
+      border: 1px solid color-mix(in srgb, var(--fb-accent, #03a9f4) 40%, transparent);
+      font-size: 16px;
+    }
+    .wallmsg .walltext {
+      flex: 1;
+      min-width: 0;
+    }
+    .wallmsg small {
+      color: var(--fb-soft-text); /* the theme grey falls short on the tint */
+      margin-left: 6px;
+      font-size: 12px;
+    }
+    .wallicon {
+      font-size: 22px;
+    }
+    .wallclose {
+      border: none;
+      background: transparent;
+      color: var(--secondary-text-color);
+      font-size: 16px;
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+    .wallmsg.onsaver {
+      position: absolute;
+      left: 24px;
+      right: 24px;
+      top: 20px;
+      margin: 0;
+      font-size: 22px;
+      background: rgba(0, 0, 0, 0.55);
+      border-color: rgba(255, 255, 255, 0.25);
+      color: #fff;
+      z-index: 1;
+    }
+    .wallmsg.onsaver small {
+      color: #ddd;
+    }
+    .pinboard {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 8px 16px 4px;
+      align-items: flex-start;
+    }
+    .pinlist {
+      display: contents;
+    }
+    .pin {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      max-width: 220px;
+      padding: 10px 10px 10px 12px;
+      background: var(--pin);
+      color: #1f2937;
+      border-radius: 4px;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15);
+      transform: rotate(var(--tilt));
+      font-size: 14px;
+      line-height: 1.35;
+    }
+    .pintext {
+      flex: 1;
+      overflow-wrap: anywhere;
+    }
+    .pindone {
+      border: none;
+      background: rgba(0, 0, 0, 0.08);
+      color: #1f2937;
+      border-radius: 999px;
+      width: 24px;
+      height: 24px;
+      flex: none;
+      cursor: pointer;
+    }
+    .pinadd {
+      border: 1.5px dashed var(--divider-color);
+      background: transparent;
+      color: var(--secondary-text-color);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .pinform {
+      display: flex;
+      gap: 6px;
+    }
+    .pininput {
+      font: inherit;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--divider-color);
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color);
+      min-width: 180px;
+    }
+    .pinsave {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      background: var(--primary-color);
+      color: var(--text-primary-color, #fff);
+      font: inherit;
+      cursor: pointer;
+    }
+    .tlpresence {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 1px;
+      height: 5px;
+      pointer-events: none;
+    }
+    .tlpresence span {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-radius: 2px;
+      opacity: 0.85;
     }
     .nlate {
       font-size: 14px;
@@ -4615,6 +7451,75 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       font-weight: 600;
       font-size: var(--fb-title-size);
     }
+    .titlewrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .searchbtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--secondary-text-color);
+      cursor: pointer;
+      flex: none;
+    }
+    .searchbtn:hover,
+    .searchbtn.active {
+      background: var(--secondary-background-color);
+      color: var(--primary-text-color);
+    }
+    .searchbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--divider-color);
+    }
+    .searchbar input {
+      flex: 1 1 auto;
+      min-width: 0;
+      font: inherit;
+      font-size: 14px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--divider-color);
+      background: var(--secondary-background-color);
+      color: var(--primary-text-color);
+    }
+    .searchbar input::-webkit-search-cancel-button {
+      display: none; /* the bar has its own close button */
+    }
+    .searchcount {
+      flex: none;
+      font-size: 12px;
+      color: var(--fb-small-text);
+      white-space: nowrap;
+    }
+    .quickpreview {
+      white-space: normal;
+      max-width: 45%;
+      text-align: right;
+    }
+    .searchclose {
+      flex: none;
+      width: 32px;
+      height: 32px;
+      border: none;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--secondary-text-color);
+      font-size: 20px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
     .switch,
     .tabs {
       display: inline-flex;
@@ -4867,6 +7772,283 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+    /* task_check: a real box to tap, big enough for a finger on the wall */
+    .taskchip.checkable {
+      cursor: default;
+      padding: 0 6px 0 0;
+    }
+    .taskopen {
+      all: unset;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 26px;
+      cursor: pointer;
+    }
+    .taskopen:focus-visible,
+    .taskbox.check:focus-visible,
+    .toastbtn:focus-visible {
+      outline: 2px solid var(--fb-accent, var(--primary-color));
+      outline-offset: 1px;
+    }
+    .taskbox.check {
+      all: unset;
+      box-sizing: border-box;
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      margin: 4px 2px 4px 5px;
+      border-radius: 4px;
+      border: 1.5px solid currentColor;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 15px;
+      text-align: center;
+      cursor: pointer;
+      opacity: 0.8;
+      background: var(--card-background-color, #fff);
+    }
+    .taskbox.check:hover {
+      opacity: 1;
+      background: color-mix(in srgb, currentColor 12%, transparent);
+    }
+    .taskchip.overdue .taskbox.check,
+    .agenda-row.overdue .taskbox.check {
+      border-color: var(--warning-color, #ffa600);
+      color: var(--warning-color, #ffa600);
+      opacity: 1;
+    }
+    .agenda-row.checkable .agenda-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .agenda-row.checkable .taskbox.check {
+      margin: 0;
+      width: 22px;
+      height: 22px;
+      line-height: 19px;
+    }
+    .agenda-row.checkable .taskopen {
+      display: inline;
+      min-height: 0;
+    }
+    .tasksview {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      padding: 12px;
+    }
+    .tasksview.empty {
+      display: block;
+      color: var(--fb-small-text, var(--secondary-text-color));
+      text-align: center;
+      padding: 32px 16px;
+    }
+    .tcol {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+      padding: 10px;
+      border-radius: var(--fb-radius, 10px);
+      border-top: 4px solid var(--pc);
+      background: var(--secondary-background-color);
+    }
+    .thead {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+    }
+    .tname {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .tcount {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--fb-small-text, var(--secondary-text-color));
+      white-space: nowrap;
+    }
+    .tgroup {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .tglabel {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--fb-small-text, var(--secondary-text-color));
+      margin-top: 4px;
+    }
+    .tgroup.late .tglabel {
+      color: var(--primary-text-color);
+    }
+    .titem {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding-right: 8px;
+      border-radius: var(--fb-radius-sm, 6px);
+      background: var(--card-background-color, #fff);
+      font-size: 14px;
+      color: var(--pc);
+    }
+    .titem.overdue {
+      box-shadow: inset 0 0 0 1px var(--warning-color, #ffa600);
+    }
+    .titem .taskopen {
+      color: var(--primary-text-color);
+      min-height: 36px;
+    }
+    .titem .tasktext {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .titem .tasktime {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--fb-small-text, var(--secondary-text-color));
+      white-space: nowrap;
+    }
+    .titem .taskbox.check {
+      width: 22px;
+      height: 22px;
+      line-height: 19px;
+      margin: 6px 4px 6px 8px;
+    }
+    .tdone {
+      font-size: 13px;
+      color: var(--fb-small-text, var(--secondary-text-color));
+      padding: 6px 0;
+    }
+    .lists {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      padding: 10px 12px 12px;
+      border-top: 1px solid var(--divider-color);
+    }
+    .list {
+      border: 1px solid var(--divider-color);
+      border-radius: var(--fb-radius, 10px);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .listhead {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .listcount {
+      margin-left: auto;
+      font-weight: 500;
+      font-size: 12px;
+      color: var(--secondary-text-color);
+    }
+    .listitem {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 14px;
+      min-height: 28px;
+    }
+    .listitem .taskbox.check {
+      margin: 0;
+      width: 20px;
+      height: 20px;
+      line-height: 17px;
+    }
+    .listtext {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .listform input {
+      width: 100%;
+      box-sizing: border-box;
+      font: inherit;
+      font-size: 13px;
+      padding: 5px 8px;
+      border-radius: var(--fb-radius-sm, 5px);
+      border: 1px dashed var(--divider-color);
+      background: transparent;
+      color: var(--primary-text-color);
+    }
+    .taskadd {
+      all: unset;
+      box-sizing: border-box;
+      display: block;
+      width: 100%;
+      margin-bottom: 3px;
+      padding: 3px 8px;
+      border-radius: var(--fb-radius-sm, 5px);
+      border: 1px dashed var(--divider-color);
+      font-size: var(--fb-chip-size, 10.5px);
+      color: var(--secondary-text-color);
+      cursor: pointer;
+    }
+    .taskadd:hover,
+    .taskadd:focus-visible {
+      color: var(--primary-text-color);
+      border-color: var(--secondary-text-color);
+    }
+    .taskform {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 3px;
+    }
+    .taskform input {
+      flex: 1 1 auto;
+      min-width: 0;
+      font: inherit;
+      font-size: 13px;
+      padding: 4px 6px;
+      border-radius: var(--fb-radius-sm, 5px);
+      border: 1px solid var(--divider-color);
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color);
+    }
+    .taskform button {
+      border: none;
+      border-radius: var(--fb-radius-sm, 5px);
+      padding: 4px 8px;
+      background: var(--primary-color);
+      color: var(--text-primary-color, #fff);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .overdue-pill {
+      flex: 0 0 auto;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      color: var(--primary-text-color);
+      background: color-mix(in srgb, var(--warning-color, #ffa600) 22%, transparent);
+      border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 60%, transparent);
+    }
+    .toastbtn {
+      all: unset;
+      margin-left: 12px;
+      font-weight: 700;
+      text-decoration: underline;
+      cursor: pointer;
     }
     /* Sticks right below the person header: the board scrolls to the current
        time on load, and an all-day row inside the scroller would be gone
@@ -5491,7 +8673,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     }
     /* agenda */
     .agenda {
-      max-height: 60vh;
+      max-height: var(--fb-agenda-max-height, 60vh);
       overflow: auto;
       padding: 4px 0 8px;
     }
@@ -5515,7 +8697,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       border-bottom: 1px solid var(--divider-color);
     }
     .agenda-date.today {
-      color: var(--primary-color);
+      color: color-mix(in srgb, var(--fb-accent) 60%, var(--primary-text-color));
     }
     .agenda-row {
       display: flex;
@@ -5533,7 +8715,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       min-width: var(--fb-date-width, 92px);
       white-space: nowrap;
       font-size: 12px;
-      color: var(--secondary-text-color);
+      color: var(--fb-small-text);
       font-variant-numeric: tabular-nums;
     }
     .agenda-bar {
@@ -5555,7 +8737,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     }
     .agenda-meta {
       font-size: 11px;
-      color: var(--secondary-text-color);
+      color: var(--fb-small-text);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -5563,7 +8745,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     /* month */
     .monthwrap {
       overflow: auto;
-      max-height: 62vh;
+      max-height: var(--fb-month-max-height, 62vh);
       padding: 0 8px 8px;
     }
     .monthhead {
@@ -5999,7 +9181,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       gap: 3px;
       font-size: 12px;
       font-weight: 600;
-      color: var(--secondary-text-color);
+      color: var(--fb-small-text);
       vertical-align: middle;
       font-variant-numeric: tabular-nums;
       background: var(--secondary-background-color);
@@ -6068,7 +9250,8 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       flex: 0 0 auto;
       font-size: 11px;
       font-weight: 600;
-      color: var(--primary-color);
+      /* the accent alone is too light for small text (HA's blue: 2.4:1) */
+      color: color-mix(in srgb, var(--fb-accent) 60%, var(--primary-text-color));
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -6099,7 +9282,7 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
     /* week */
     .weekwrap {
       overflow: auto;
-      max-height: 60vh;
+      max-height: var(--fb-week-max-height, 60vh);
     }
     .month-table.full-month {
       max-height: none;
@@ -6208,6 +9391,16 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       display: flex;
       align-items: center;
       font-size: 12.5px;
+    }
+    .wday .wdname {
+      display: inline-flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+    .wday .wdname small {
+      font-size: 11px;
+      opacity: 0.75;
+      font-variant-numeric: tabular-nums;
     }
     .wcell {
       min-height: 70px;
@@ -6530,6 +9723,32 @@ export class FamilyBoardCard extends LitElement implements LovelaceCard {
       color: var(--error-color, #ff5252);
       margin-bottom: 10px;
     }
+    .dlg-qr {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .qrbtns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+    }
+    .qrbtns button[aria-pressed="true"] {
+      border-color: var(--fb-accent, var(--primary-color));
+    }
+    .qrcode {
+      width: min(220px, 70vw);
+      height: auto;
+      border-radius: 8px;
+    }
+    .qrhint {
+      font-size: 13px;
+      color: var(--secondary-text-color);
+      text-align: center;
+    }
     .dlg-actions {
       display: flex;
       align-items: center;
@@ -6583,7 +9802,7 @@ if (!customElements.get("family-board-card-month-table")) {
 });
 
 console.info(
-  "%c FAMILY-BOARD-CARD-MONTH-TABLE %c v0.33.0-month-table.2 ",
+  "%c FAMILY-BOARD-CARD-MONTH-TABLE %c v0.42.0-month-table.1 ",
   "background:#5B8CFF;color:#fff;border-radius:3px 0 0 3px",
   "background:#222;color:#fff;border-radius:0 3px 3px 0",
 );
