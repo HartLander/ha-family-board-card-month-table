@@ -131,16 +131,48 @@ const EN: Dict = {
   l_auto_icons: "Auto icons by keyword",
   l_icon_patterns: "Custom icon rules",
   l_show_focus: "“Now / next” bar",
+  l_simple: "Simple mode (grandparents, kids)",
+  h_simple:
+    "Big type, only now/day/tasks, nobody edits – tick off and look. Icons and check boxes come on by themselves",
+  l_event_qr: "QR code in the event",
+  h_event_qr:
+    "Scan with the phone: add the event to your own calendar, or get the way to its place",
+  l_show_search: "Search button (show only events matching a text)",
+  l_task_check: "Check off tasks on the board",
+  h_task_check: "A box next to each task marks it done in its todo list; a toast offers undo.",
+  l_show_overdue: "Overdue counter next to the title",
+  h_show_overdue: "Shows “3 overdue” while tasks are overdue; hidden when all is done.",
+  h_show_search: "Searches title, place, notes and person in the period shown.",
   l_show_alerts: "Day check (double bookings, gaps, nobody home)",
   l_gap_min: "Flag a gap from (min., 0 = off)",
   l_late_warning: "Warn when still at home (min. before, 0 = off)",
   l_drag_drop: "Move events by dragging (day view)",
   l_family_calendars: "Family calendars",
+  l_mealie_entry: "Mealie (ingredients from the recipe)",
+  h_mealie_entry:
+    "Pick your Mealie integration: a meal whose notes list no ingredients gets them from its recipe",
+  l_meal_calendars: "Meal plan (calendars)",
+  h_meal_calendars:
+    "e.g. the Mealie meal plan or a local calendar: shown first with 🍽; a tap shows the recipe and ingredients",
+  l_shopping_list: "Shopping list for ingredients",
+  h_shopping_list: "Any todo list (Bring!, local …): a tap puts the missing ingredients on it",
+  l_lock: "Lock: only admins change things",
+  h_lock:
+    "Other users can look and check off, but not create, move, edit or delete events or add tasks",
+  l_lists: "Lists side by side",
+  h_lists: "Todo lists below the day view (shopping, household …): check off and add right there",
+  l_quick_add: "New event by sentence",
+  h_quick_add:
+    "“Ben football Saturday 11am” – who, what, when in German or English; opens the event to check",
+  l_ai_import: "Dates from a letter (AI Task)",
+  h_ai_import:
+    "Paste a school letter or e-mail; Home Assistant's AI Task finds the dates, you check them before saving. Needs an AI Task entity",
   l_countdowns: "Countdowns",
   l_countdown_days: "Countdowns look ahead",
   l_weather_entity: "Weather entity",
   l_show_weather: "Show weather",
   l_hide_empty_persons: "Week/month table: hide persons without events",
+  l_week_dates: "Week: show the date under the weekday",
   l_auto_return: "Return to the start view after idle (min., 0 = off)",
   l_event_size: "Event font size",
   l_radius: "Corner radius of the blocks",
@@ -149,10 +181,28 @@ const EN: Dict = {
   l_person: "Person (avatar & status)",
   l_calendar: "Calendars (multiple possible)",
   l_tasks: "Task lists (due items appear on the board)",
+  l_dnd_entity: "Do not disturb (phone sensor)",
+  h_dnd_entity:
+    "The companion app’s do-not-disturb sensor (Android) or focus sensor (iOS): 🔕 on the board, pings arrive quietly",
+  l_present_entity: "Here while … (entity)",
+  h_present_entity:
+    "e.g. an input_boolean or a person: the column folds away while it says “not here” (off, not_home, 0)",
+  l_present_state: "… has one of these states",
+  h_present_state: "Optional: the states that mean “here”, e.g. “Dad” for an input_select",
+  l_present_from: "Here in the week of",
+  h_present_from: "Alternating weeks: any day of a week this person is here",
+  l_present_every: "… and then every N weeks",
+  h_present_every: "2 = every other week",
   l_color: "Custom color (hex, optional)",
   l_badges: "Badges (e.g. battery, sensors)",
   l_hidden: "Hidden on start",
   l_driver: "Drives (pick-ups, drop-offs)",
+  l_title_prefix: "Only events with this flag (filters all of this person's calendars)",
+  h_title_prefix:
+    'One flag per person is enough, e.g. R. Recognised: "R: …", "R+B: …", "B/R - …", "[R] …", "… (R)"; case and accents don\'t matter. Several: separate with ";".',
+  h_claim_prefix:
+    'One flag per person is enough, e.g. R. Joint flags ("R+B: …") show in every named column. On a calendar marked shared, the person\'s name counts too.',
+  l_claim_prefix: "Flag for shared calendars (recommended)",
   l_ride_patterns: "Words for rides",
   l_private_patterns: "Private events",
   l_birthday_age: "Birthdays with age",
@@ -214,7 +264,7 @@ const EN: Dict = {
   h_drag_drop: "Writable calendars only; drag to move, bottom edge changes the duration",
   h_views: "Which switchers appear at the top",
   h_tasks:
-    "Open tasks due today - and overdue ones - show up as chips. Checking them off stays with your todo app or the Family Task Card",
+    "Open tasks due today - and overdue ones - show up as chips. Check them off on the board with “Check off tasks on the board” under Appearance, or in your todo app",
   h_badges: "Small chips below the person header; click opens details",
   h_color: "Leave empty for the palette color",
   h_hidden: "Column starts collapsed; a click on the header brings it back",
@@ -239,6 +289,10 @@ const EN: Dict = {
   g_views: "🗓️ Views",
   g_layout: "📐 Layout & size",
   g_filters: "🧹 Filters & clean-up",
+  g_tasks: "✅ To-dos, lists & meals",
+  l_show_tasks: "To-dos on the board",
+  h_show_tasks:
+    "Shows the people’s task lists (set per person under People → Task lists) as chips, in the tasks view and the counter",
   g_looks: "🎨 Appearance (fine-tuning)",
   g_kiosk: "🖥️ Kiosk & extras",
 
@@ -273,11 +327,59 @@ const EN: Dict = {
   ph_icon: "Icon, e.g. mdi:school",
   ph_title_field: "Title from field (e.g. description)",
   cal_private: "Private – show only “Private” and the time",
+  cal_route: "Shared – hand events titled “Name …” to that person (claim prefix)",
+  cal_strip: "Drop the name from the title there",
+  cal_names: "People's names count as flags too",
   person_n: "Person",
   cal_hint_1:
     "Colors apply with “Color by: calendar”, labels in the event dialog. Icon = mdi icon in front of the title. “Title from field” uses e.g.",
   cal_hint_2: "instead of",
   cal_hint_3: "as the event title.",
+  g_phone: "📱 Phone & pin board",
+  o_auto_phone: "Find automatically (from the person)",
+  l_notify: "Phone (companion app)",
+  h_notify: "Pings from the wall tablet and ride reminders go here",
+  l_eta: "Travel time home (sensor, minutes)",
+  h_eta: "e.g. a Waze or Google travel-time sensor: “home in 12 min” while away",
+  l_pinboard: "Pin board (to-do list)",
+  h_pinboard: "Its open items show as sticky notes; anyone adds from the phone or by voice",
+  l_message_entity: "Wall messages (input_text)",
+  h_message_entity:
+    "“Name: text” in this helper shows big on the wall; the automation template writes phone replies here",
+  l_message_hours: "Show a message for (hours)",
+  l_show_presence: "Show where everyone really was",
+  h_show_presence: "“since 17:10” in the status, and today's places as a strip in the timeline",
+  l_ping_topics: "Message topics",
+  h_ping_topics: "e.g. “🍽️ Dinner's ready”; a leading “?” asks for an answer",
+  l_ride_push: "Ride reminder to the driver (min before, 0 = off)",
+  s_look: "Look",
+  st_classic: "Classic",
+  st_planner: "Planner",
+  st_blueprint: "Blueprint",
+  st_aurora: "Aurora",
+  st_concrete: "Concrete & wood",
+  st_night: "Night sky",
+  st_contrast: "High contrast",
+  st_clear: "Clear",
+  pal_default: "Standard",
+  pal_pastel: "Pastel",
+  pal_vivid: "Vivid",
+  pal_earth: "Earthy",
+  pal_colorblind: "Colour-blind safe",
+  pal_system: "System",
+  l_accent_color: "Accent colour",
+  l_now_color: "Now line",
+  l_background_color: "Background",
+  l_background_image: "Own background picture",
+  h_background_image:
+    "e.g. /local/family.jpg or media-source://media_source/local/photos/garden.jpg",
+  l_background_dim: "Picture covered by the card colour",
+  h_background_dim: "More = text easier to read, less = more of the picture",
+  l_ha_theme: "Theme for this card (installed Home Assistant themes)",
+  h_ha_theme:
+    "Used by the Classic style; the other styles bring their own colours. Light and dark follow Home Assistant.",
+  look_hint:
+    "A = from your Home Assistant theme. Light and dark mode keep working; text stays readable on any background.",
 };
 
 const DE: Dict = {
@@ -405,16 +507,50 @@ const DE: Dict = {
   l_auto_icons: "Auto-Symbole nach Stichwort",
   l_icon_patterns: "Eigene Symbol-Regeln",
   l_show_focus: "„Jetzt / als Nächstes“-Leiste",
+  l_simple: "Einfacher Modus (Großeltern, Kinder)",
+  h_simple:
+    "Große Schrift, nur Jetzt/Tag/Aufgaben, niemand bearbeitet – nur schauen und abhaken. Symbole und Kästchen kommen von selbst",
+  l_event_qr: "QR-Code im Termin",
+  h_event_qr:
+    "Mit dem Handy scannen: Termin in den eigenen Kalender übernehmen oder den Weg zum Ort anzeigen",
+  l_show_search: "Suchknopf (nur Termine mit einem Text zeigen)",
+  l_task_check: "Aufgaben im Board abhaken",
+  h_task_check:
+    "Ein Kästchen neben jeder Aufgabe hakt sie in ihrer Todo-Liste ab; „Rückgängig“ holt sie zurück.",
+  l_show_overdue: "Zähler „überfällig“ neben dem Titel",
+  h_show_overdue:
+    "Zeigt „3 überfällig“, solange Aufgaben überfällig sind; verschwindet, wenn alles erledigt ist.",
+  h_show_search: "Durchsucht Titel, Ort, Notizen und Person im angezeigten Zeitraum.",
   l_show_alerts: "Tages-Check (Doppelbuchung, Lücken, niemand zuhause)",
   l_gap_min: "Lücke melden ab (Min., 0 = aus)",
   l_late_warning: "Warnen, wenn noch zuhause (Min. vorher, 0 = aus)",
   l_drag_drop: "Termine per Ziehen verschieben (Tagesansicht)",
   l_family_calendars: "Familien-Kalender",
+  l_mealie_entry: "Mealie (Zutaten aus dem Rezept)",
+  h_mealie_entry:
+    "Eure Mealie-Integration wählen: ein Essen ohne Zutaten in der Notiz bekommt sie aus seinem Rezept",
+  l_meal_calendars: "Essensplan (Kalender)",
+  h_meal_calendars:
+    "z. B. der Mealie-Essensplan oder ein lokaler Kalender: steht vorne mit 🍽; ein Tipp zeigt Rezept und Zutaten",
+  l_shopping_list: "Einkaufsliste für Zutaten",
+  h_shopping_list: "Jede Todo-Liste (Bring!, lokal …): ein Tipp setzt die fehlenden Zutaten drauf",
+  l_lock: "Sperre: nur Admins ändern",
+  h_lock:
+    "Andere Benutzer können schauen und abhaken, aber keine Termine anlegen, verschieben, ändern oder löschen und keine Aufgaben anlegen",
+  l_lists: "Listen nebeneinander",
+  h_lists: "Todo-Listen unter der Tagesansicht (Einkauf, Haushalt …): direkt abhaken und ergänzen",
+  l_quick_add: "Termin per Satz",
+  h_quick_add:
+    "„Ben Fußball Samstag 11 Uhr“ – wer, was, wann auf Deutsch oder Englisch; öffnet den Termin zum Prüfen",
+  l_ai_import: "Termine aus einem Brief (AI Task)",
+  h_ai_import:
+    "Elternbrief oder Mail einfügen; die KI von Home Assistant findet die Termine, du prüfst sie vor dem Speichern. Braucht eine AI-Task-Entität",
   l_countdowns: "Countdowns",
   l_countdown_days: "Countdowns schauen voraus",
   l_weather_entity: "Wetter-Entität",
   l_show_weather: "Wetter anzeigen",
   l_hide_empty_persons: "Woche/Monatstabelle: Personen ohne Termine ausblenden",
+  l_week_dates: "Woche: Datum unter dem Wochentag zeigen",
   l_auto_return: "Nach Inaktivität zur Startansicht (Min., 0 = aus)",
   l_event_size: "Schriftgröße Termine",
   l_radius: "Ecken-Radius der Blöcke",
@@ -423,10 +559,28 @@ const DE: Dict = {
   l_person: "Person (Avatar & Status)",
   l_calendar: "Kalender (mehrere möglich)",
   l_tasks: "Aufgabenlisten (Fälliges erscheint im Board)",
+  l_dnd_entity: "Nicht stören (Handy-Sensor)",
+  h_dnd_entity:
+    "Der „Nicht stören“-Sensor (Android) oder Fokus-Sensor (iOS) der Home-Assistant-App: 🔕 im Board, Nachrichten kommen still an",
+  l_present_entity: "Da, solange … (Entität)",
+  h_present_entity:
+    "z. B. ein input_boolean oder eine Person: die Spalte klappt weg, solange sie „nicht da“ meldet (off, not_home, 0)",
+  l_present_state: "… einen dieser Zustände hat",
+  h_present_state: "Optional: die Zustände, die „da“ bedeuten, z. B. „Papa“ bei einem input_select",
+  l_present_from: "Da in der Woche vom",
+  h_present_from: "Wechselmodell: irgendein Tag einer Woche, in der die Person da ist",
+  l_present_every: "… und dann alle N Wochen",
+  h_present_every: "2 = jede zweite Woche",
   l_color: "Eigene Farbe (Hex, optional)",
   l_badges: "Badges (z. B. Akku, Sensoren)",
   l_hidden: "Beim Start ausgeblendet",
   l_driver: "Fährt (Abholen, Bringen)",
+  l_title_prefix: "Nur Termine mit diesem Kürzel (filtert alle Kalender der Person)",
+  h_title_prefix:
+    "Ein Kürzel pro Person reicht, z. B. R. Erkannt wird „R: …“, „R+B: …“, „B/R - …“, „[R] …“, „… (R)“; Groß-/Kleinschreibung und Akzente egal. Mehrere: mit „;“ trennen.",
+  h_claim_prefix:
+    "Ein Kürzel pro Person reicht, z. B. R. Gemeinsame („R+B: …“) erscheinen in jeder genannten Spalte. Bei einem geteilten Kalender zählt auch der Name der Person.",
+  l_claim_prefix: "Kürzel für geteilte Kalender (empfohlen)",
   l_ride_patterns: "Wörter für Fahrten",
   l_private_patterns: "Private Termine",
   l_birthday_age: "Geburtstage mit Alter",
@@ -490,7 +644,7 @@ const DE: Dict = {
   h_drag_drop: "Nur bei schreibbaren Kalendern; Ziehen verschiebt, unterer Rand ändert die Dauer",
   h_views: "Welche Umschalter oben erscheinen",
   h_tasks:
-    "Heute fällige und überfällige Aufgaben erscheinen als Chips. Abhaken bleibt bei deiner To-do-App bzw. der Family Task Card",
+    "Heute fällige und überfällige Aufgaben erscheinen als Chips. Abhaken geht im Board („Aufgaben im Board abhaken“ unter Aussehen) oder in deiner To-do-App",
   h_badges: "Kleine Chips unter dem Personenkopf; Klick öffnet Details",
   h_color: "Leer lassen für Palettenfarbe",
   h_hidden: "Spalte startet eingeklappt; ein Klick auf den Kopf holt sie zurück",
@@ -513,6 +667,10 @@ const DE: Dict = {
   g_views: "🗓️ Ansichten",
   g_layout: "📐 Layout & Größe",
   g_filters: "🧹 Filter & Aufräumen",
+  g_tasks: "✅ To-dos, Listen & Essen",
+  l_show_tasks: "To-dos im Board anzeigen",
+  h_show_tasks:
+    "Zeigt die Aufgabenlisten der Personen (pro Person unter Personen → Aufgabenlisten) als Chips, in der Aufgaben-Ansicht und im Zähler",
   g_looks: "🎨 Aussehen (Feintuning)",
   g_kiosk: "🖥️ Kiosk & Extras",
 
@@ -544,14 +702,1234 @@ const DE: Dict = {
   ph_icon: "Symbol, z. B. mdi:school",
   ph_title_field: "Titel aus Feld (z. B. description)",
   cal_private: "Privat – nur „Privat“ und die Uhrzeit zeigen",
+  cal_route: "Geteilt – Termine „Name …“ an diese Person geben (Titelanfang holen)",
+  cal_strip: "Den Namen dort aus dem Titel entfernen",
+  cal_names: "Namen der Personen zählen auch als Kürzel",
   person_n: "Person",
   cal_hint_1:
     "Farben wirken bei „Einfärben nach: Kalender“, Labels im Termin-Dialog. Symbol = mdi-Icon vor dem Titel. „Titel aus Feld“ nutzt z. B.",
   cal_hint_2: "statt",
   cal_hint_3: "als Termin-Titel.",
+  g_phone: "📱 Handy & Pinnwand",
+  o_auto_phone: "Automatisch finden (über die Person)",
+  l_notify: "Handy (Companion-App)",
+  h_notify: "Hierhin gehen Nachrichten vom Wandtablet und Fahrt-Erinnerungen",
+  l_eta: "Fahrzeit nach Hause (Sensor, Minuten)",
+  h_eta: "z. B. ein Waze- oder Google-Fahrzeit-Sensor: „in 12 Min. zuhause“, solange unterwegs",
+  l_pinboard: "Pinnwand (Todo-Liste)",
+  h_pinboard: "Offene Einträge erscheinen als Notizzettel; jeder ergänzt per Handy oder Sprache",
+  l_message_entity: "Wand-Nachrichten (input_text)",
+  h_message_entity:
+    "„Name: Text“ in diesem Helfer erscheint groß an der Wand; die Automations-Vorlage schreibt Antworten vom Handy hierher",
+  l_message_hours: "Nachricht anzeigen für (Stunden)",
+  l_show_presence: "Zeigen, wo alle wirklich waren",
+  h_show_presence: "„seit 17:10“ im Status und die Orte von heute als Streifen im Zeitstrahl",
+  l_ping_topics: "Nachrichten-Themen",
+  h_ping_topics: "z. B. „🍽️ Essen ist fertig“; ein „?“ vorne bittet um Antwort",
+  l_ride_push: "Fahrt-Erinnerung an den Fahrer (Min. vorher, 0 = aus)",
+  s_look: "Aussehen",
+  st_classic: "Klassisch",
+  st_planner: "Planer",
+  st_blueprint: "Bauplan",
+  st_aurora: "Aurora",
+  st_concrete: "Beton & Holz",
+  st_night: "Nachthimmel",
+  st_contrast: "Hoher Kontrast",
+  st_clear: "Klar",
+  pal_default: "Standard",
+  pal_pastel: "Pastell",
+  pal_vivid: "Kräftig",
+  pal_earth: "Erdtöne",
+  pal_colorblind: "Farbenblind-sicher",
+  pal_system: "System",
+  l_accent_color: "Akzentfarbe",
+  l_now_color: "Jetzt-Linie",
+  l_background_color: "Hintergrund",
+  l_background_image: "Eigenes Hintergrundbild",
+  h_background_image:
+    "z. B. /local/familie.jpg oder media-source://media_source/local/fotos/garten.jpg",
+  l_background_dim: "Bild abgedeckt mit der Kartenfarbe",
+  h_background_dim: "Mehr = Text besser lesbar, weniger = mehr vom Bild",
+  l_ha_theme: "Theme für diese Karte (installierte Home-Assistant-Themes)",
+  h_ha_theme:
+    "Gilt für das Design „Klassisch“; die anderen Designs bringen eigene Farben mit. Hell und Dunkel folgen Home Assistant.",
+  look_hint:
+    "A = aus deinem Home-Assistant-Theme. Hell- und Dunkelmodus funktionieren weiter; Text bleibt auf jedem Hintergrund lesbar.",
 };
 
-const TABLE: Record<string, Dict> = { en: EN, de: DE };
+const NL: Dict = {
+  /* ---- field labels ---------------------------------------------- */
+  l_title: "Kaarttitel",
+  l_refresh_interval: "Automatisch vernieuwen (sec., 0 = uit)",
+  l_view: "Standaardweergave",
+  l_views: "Beschikbare weergaves (wisselaar)",
+  l_time_grid: "Tijdraster",
+  l_start_hour: "Startuur",
+  l_end_hour: "Einduur",
+  l_hour_height: "Hoogte per uur",
+  l_hour_width: "Tijdlijn: breedte per uur",
+  l_fit_height: "Auto-fit: pas de dag aan zodat deze zonder scrollen past",
+  l_full_height: "Volledige hoogte: rek uit tot de onderkant van het scherm",
+  l_trim_hours: "Lege randuren automatisch verbergen",
+  l_col_min_width: "Min. kolombreedte per persoon",
+  l_background_hours: "Lange afspraken als achtergrondband tonen vanaf (uur)",
+  l_max_columns: "Max. kolommen per dag",
+  l_first_day: "Week begint op",
+  l_scroll_to_now: "Automatisch scrollen naar nu",
+  l_swipe: "Vegen om te bladeren",
+  l_night_start: "Nachtscherm vanaf",
+  l_night_end: "Nachtscherm tot",
+  l_night_wake_entity: "Wakker worden bij beweging",
+  l_screensaver_media: "Foto-screensaver (mediamap)",
+  l_screensaver_after: "Foto's na (min. zonder aanraking)",
+  l_screensaver_interval: "Seconden per foto",
+  l_day_offset: "Start op (dagen vanaf vandaag)",
+  l_slim_header: "Smalle koptekst",
+  l_color_by: "Kleuren op basis van",
+  l_show_weekends: "Weekend tonen",
+  l_show_now_line: "Nu-lijn",
+  l_dim_past: "Afgelopen afspraken dimmen",
+  l_show_progress: "Voortgangsbalk tonen",
+  l_hide_patterns: "Afspraken verbergen",
+  l_show_patterns: "Toon alleen afspraken met",
+  l_replace_patterns: "Titels vervangen",
+  l_filter_duplicates: "Dubbele afspraken samenvoegen",
+  l_hide_past: "Agenda: verberg voorbije dagen",
+  l_tentative_patterns: "Markeren als voorlopig",
+  l_auto_icons: "Automatische iconen op trefwoord",
+  l_icon_patterns: "Eigen icoonregels",
+  l_show_focus: "“Nu / straks”-balk",
+  l_simple: "Eenvoudige modus (grootouders, kinderen)",
+  h_simple:
+    "Grote letters, alleen nu/dag/taken, niemand bewerkt – kijken en afvinken. Pictogrammen en vakjes gaan vanzelf aan",
+  l_event_qr: "QR-code bij de afspraak",
+  h_event_qr: "Scan met de telefoon: zet de afspraak in je eigen agenda of krijg de route",
+  l_show_search: "Zoekknop (alleen afspraken met een tekst tonen)",
+  l_task_check: "Taken afvinken op het bord",
+  h_task_check:
+    "Een vakje naast elke taak vinkt hem af in de takenlijst; „Ongedaan maken” zet hem terug.",
+  l_show_overdue: "Teller „te laat” naast de titel",
+  h_show_overdue: "Toont „3 te laat” zolang taken te laat zijn; verdwijnt als alles klaar is.",
+  h_show_search: "Doorzoekt titel, plaats, notities en persoon in de getoonde periode.",
+  l_show_alerts: "Dagcheck (dubbele boekingen, gaten, niemand thuis)",
+  l_gap_min: "Meld een gat vanaf (min., 0 = uit)",
+  l_late_warning: "Waarschuw als nog thuis (min. vooraf, 0 = uit)",
+  l_drag_drop: "Afspraken verplaatsen door te slepen (dagweergave)",
+  l_family_calendars: "Gezinsagenda's",
+  l_mealie_entry: "Mealie (ingrediënten uit het recept)",
+  h_mealie_entry:
+    "Kies je Mealie-integratie: een maaltijd zonder ingrediënten in de notitie krijgt ze uit het recept",
+  l_meal_calendars: "Maaltijdplan (agenda's)",
+  h_meal_calendars:
+    "bijv. het Mealie-maaltijdplan of een lokale agenda: vooraan met 🍽; tikken toont recept en ingrediënten",
+  l_shopping_list: "Boodschappenlijst voor ingrediënten",
+  h_shopping_list:
+    "Elke takenlijst (Bring!, lokaal …): tikken zet de ontbrekende ingrediënten erop",
+  l_lock: "Vergrendeling: alleen beheerders wijzigen",
+  h_lock:
+    "Andere gebruikers kunnen kijken en afvinken, maar geen afspraken maken, verplaatsen, wijzigen of verwijderen en geen taken toevoegen",
+  l_lists: "Lijsten naast elkaar",
+  h_lists:
+    "Takenlijsten onder de dagweergave (boodschappen, huishouden …): meteen afvinken en aanvullen",
+  l_quick_add: "Afspraak in één zin",
+  h_quick_add:
+    "“Ben football Saturday 11am” – wie, wat, wanneer in het Duits of Engels; opent de afspraak om te controleren",
+  l_ai_import: "Afspraken uit een brief (AI Task)",
+  h_ai_import:
+    "Plak een schoolbrief of e-mail; de AI Task van Home Assistant vindt de data, jij controleert ze. Heeft een AI Task-entiteit nodig",
+  l_countdowns: "Aftellers (countdowns)",
+  l_countdown_days: "Aftellers kijken vooruit",
+  l_weather_entity: "Weer-entiteit",
+  l_show_weather: "Weer tonen",
+  l_hide_empty_persons: "Week/maandtabel: personen zonder afspraken verbergen",
+  l_week_dates: "Week: datum onder de weekdag tonen",
+  l_auto_return: "Terug naar startweergave na inactiviteit (min., 0 = uit)",
+  l_event_size: "Tekstgrootte afspraken",
+  l_radius: "Hoekradius van de blokken",
+  l_past_opacity: "Dekking van afgelopen afspraken",
+  l_name: "Weergavenaam",
+  l_person: "Persoon (avatar & status)",
+  l_calendar: "Agenda's (meerdere mogelijk)",
+  l_tasks: "Takenlijsten (openstaande punten verschijnen op het bord)",
+  l_dnd_entity: "Niet storen (telefoonsensor)",
+  h_dnd_entity:
+    "De niet-storen-sensor (Android) of focus-sensor (iOS) van de app: 🔕 op het bord, berichten komen stil binnen",
+  l_present_entity: "Aanwezig zolang … (entiteit)",
+  h_present_entity:
+    "bijv. een input_boolean of een persoon: de kolom klapt in zolang die „niet hier” meldt (off, not_home, 0)",
+  l_present_state: "… een van deze toestanden heeft",
+  h_present_state:
+    "Optioneel: de toestanden die „hier” betekenen, bijv. „Papa” bij een input_select",
+  l_present_from: "Aanwezig in de week van",
+  h_present_from: "Co-ouderschap: een willekeurige dag van een week waarin deze persoon er is",
+  l_present_every: "… en dan elke N weken",
+  h_present_every: "2 = om de week",
+  l_color: "Eigen kleur (hex, optioneel)",
+  l_badges: "Badges (bijv. batterij, sensoren)",
+  l_hidden: "Verborgen bij opstarten",
+  l_driver: "Rijdt (ophalen, wegbrengen)",
+  l_title_prefix: "Alleen afspraken met deze afkorting (filtert alle agenda's van deze persoon)",
+  h_title_prefix:
+    'Eén afkorting per persoon is genoeg, bijv. R. Herkend: "R: …", "R+B: …", "B/R - …", "[R] …", "… (R)"; hoofdletters en accenten maken niet uit. Meerdere: scheiden met ";".',
+  h_claim_prefix:
+    'Eén afkorting per persoon is genoeg, bijv. R. Gezamenlijke ("R+B: …") staan in elke genoemde kolom. Bij een gedeelde agenda telt ook de naam van de persoon.',
+  l_claim_prefix: "Afkorting voor gedeelde agenda's (aanbevolen)",
+  l_ride_patterns: "Woorden voor ritten",
+  l_private_patterns: "Privé-afspraken",
+  l_birthday_age: "Verjaardagen met leeftijd",
+  l_compact: "Compacte weergave",
+  l_map_url: "Kaartlink (sjabloon)",
+
+  /* ---- helper texts ---------------------------------------------- */
+  h_scroll_to_now: "Dagweergave naar huidige tijd, tijdlijn naar de nu-lijn, agenda naar vandaag",
+  h_swipe: "Touchscreens: veeg naar links of rechts voor de volgende of vorige dag, week of maand",
+  h_night_start:
+    "Wandtablet: een donkere, gedimde klok met de eerstvolgende afspraken; tik om te wekken",
+  h_night_end: "Ochtend: terug naar het normale bord",
+  h_screensaver_media:
+    "Een map uit Media, bijv. media-source://media_source/local/photos – een diavoorstelling met klok na een tijdje zonder aanraking; een tik brengt het bord terug",
+  h_night_wake_entity:
+    "Bewegings- of aanwezigheidssensor: zodra deze “aan” meldt, wordt het bord wakker zoals na een tik",
+  h_day_offset:
+    "0 = vandaag, 1 = morgen, -1 = gisteren. Voor een scherm dat de komende dag moet tonen",
+  h_slim_header:
+    "Weekdagknoppen schuiven naar de navigatieregel en de avatar staat naast de naam – bespaart circa 40 px",
+  h_hide_patterns: "Tekstpatronen, bijv. “Pauze” – overeenkomsten worden verborgen",
+  h_show_patterns: "Allow-list: alleen afspraken waarvan de titel een van de patronen bevat",
+  h_replace_patterns: "bijv. “Mentoruur => Les” (zonder => wordt de tekst verwijderd)",
+  h_tentative_patterns: "Overeenkomsten worden gestippeld / semi-transparant weergegeven",
+  h_filter_duplicates: "Dezelfde afspraak in meerdere agenda's wordt slechts één keer getoond",
+  h_hide_past:
+    "De lijst begint bij vandaag. Terugbladeren naar een eerdere week toont nog steeds alles",
+  h_auto_return: "Kiosk: springt na X minuten zonder aanraking terug naar “vandaag”",
+  h_background_hours:
+    "0 = uit. Lange (bijna) dagvullende afspraken (BSO, opvang …) als subtiele band",
+  h_fit_height: "Comprimeert de dag totdat alles zonder scrollen zichtbaar is",
+  h_full_height: "Voor paneelweergave / wandtablet",
+  h_trim_hours: "Toont alleen de uren waarin daadwerkelijk afspraken staan",
+  h_col_min_width: "Hieronder scrollt het bord horizontaal",
+  h_family_calendars:
+    "Agenda's voor iedereen – feestdagen, afvalkalender, schoolvakanties. Worden boven de personen getoond en tellen nooit als dubbele boeking",
+  h_countdowns:
+    'Nu-weergave: woorden zoals vakantie of verjaardag - passende afspraken verschijnen als "over 12 dagen"-chips',
+  h_countdown_days: "Hoeveel dagen vooruit aftellers worden getoond (standaard 60)",
+  h_weather_entity: "Dagelijkse verwachting in de koptekst (HA-locatie)",
+  h_auto_icons:
+    "bijv. dokter → 🩺, sport → 🏃, verjaardag → 🎂 (titels met emoji blijven ongewijzigd)",
+  h_icon_patterns: "Eigen regels, bijv. “Oma => 👵”",
+  h_show_focus: "Compacte balk boven de weergaves: wat is er nu bezig / wat komt hierna",
+  h_show_alerts:
+    "Chips boven de dag- en tijdlijnweergave: één persoon dubbel geboekt, een onbeheerd gat tussen twee afspraken of iedereen tegelijk van huis",
+  h_gap_min:
+    "Hoe lang een gat tussen twee afspraken van een persoon moet zijn voordat het een waarschuwing waard is",
+  h_late_warning:
+    "Een afspraak met locatie begint bijna en de persoon-entiteit meldt nog thuis: waarschuwing in de dagcheck en nu-weergave",
+  h_drag_drop:
+    "Alleen bij schrijfbare agenda's; sleep om te verplaatsen, onderrand wijzigt de duur",
+  h_views: "Welke wisselaars bovenaan verschijnen",
+  h_tasks:
+    "Openstaande taken voor vandaag – en achterstallige – verschijnen als chips. Afvinken kan op het bord („Taken afvinken op het bord” onder Uiterlijk) of in je taken-app",
+  h_badges: "Kleine chips onder de persoonskop; klikken opent details",
+  h_color: "Laat leeg voor de paletkleur",
+  h_hidden: "Kolom start ingeklapt; een klik op de kop haalt hem terug",
+  h_driver:
+    "Ritten zoals “Mia ophalen” krijgen een bestuurder; de dagcheck waarschuwt als niemand rijdt of de bestuurder bezet is",
+  h_ride_patterns: "Leeg = ophalen, brengen, rit, pick up, drop off …",
+  h_birthday_age: "“Verjaardag Oma (1946)” of “Max *2019” wordt “… (wordt 80)”",
+  h_private_patterns:
+    "Tekst in titel of beschrijving, bijv. “#privé” – toont alleen “Privé” en de tijd",
+  h_compact: "Kleinere lettertypes en krappere afstanden met één schakelaar",
+  h_map_url: "{location} wordt vervangen, bijv. https://maps.apple.com/?q={location}",
+
+  /* ---- option labels --------------------------------------------- */
+  o_person: "Persoon",
+  o_location: "Locatie",
+  o_calendar: "Agenda",
+  o_monday: "Maandag",
+  o_sunday: "Zondag",
+  o_today: "Vandaag (rollende week)",
+
+  /* ---- group titles ---------------------------------------------- */
+  g_views: "🗓 Weergaves",
+  g_layout: "📐 Indeling & grootte",
+  g_filters: "🧹 Filters & opruimen",
+  g_tasks: "✅ Taken, lijsten & maaltijden",
+  l_show_tasks: "Taken op het bord",
+  h_show_tasks:
+    "Toont de takenlijsten van de personen (per persoon onder Personen → Takenlijsten) als chips, in de takenweergave en de teller",
+  g_looks: "🎨 Uiterlijk (finetuning)",
+  g_kiosk: "🖥 Kiosk & extra's",
+
+  /* ---- wizard ----------------------------------------------------- */
+  w_title: "👨‍👩‍👧‍👦 Welkom bij het gezinsbord!",
+  w_text:
+    "Klaar in twee klikken – de kaart herkent je gezin automatisch op basis van de persoons- en agenda-entiteiten in je Home Assistant.",
+  w_detect: "✨ Stap 1: personen automatisch herkennen",
+  w_hint:
+    "Optioneel daarna: kies een profiel (hieronder) of stel de details in per groep. Natuurlijk kun je personen ook handmatig toevoegen:",
+  w_empty: "＋ Leeg starten",
+
+  /* ---- presets ---------------------------------------------------- */
+  p_tablet: "🖥 Wandtablet",
+  p_tablet_title: "Volledig scherm, auto-fit, terug naar vandaag",
+  p_phone: "📱 Telefoon",
+  p_phone_title: "Agenda als startweergave, compacte kolommen",
+  p_reset: "🧩 Standaard",
+  p_reset_title: "Indelingsinstellingen herstellen",
+
+  /* ---- sections & controls ---------------------------------------- */
+  s_persons: "Personen",
+  s_calendars: "Agenda's (kleur & label)",
+  s_settings: "Instellingen",
+  b_add_person: "＋ Persoon toevoegen",
+  b_detect: "✨ Automatisch herkennen",
+  b_up: "Omhoog",
+  b_down: "Omlaag",
+  b_remove: "Verwijderen",
+  b_auto: "Automatisch",
+  ph_label: "Eigen label",
+  ph_icon: "Icoon, bijv. mdi:school",
+  ph_title_field: "Titel uit veld (bijv. description)",
+  cal_private: "Privé – toon alleen “Privé” en de tijd",
+  cal_route: "Gedeeld – afspraken “Naam …” naar die persoon sturen (titelbegin ophalen)",
+  cal_strip: "De naam daar uit de titel weglaten",
+  cal_names: "Namen van personen tellen ook als afkorting",
+  person_n: "Persoon",
+  cal_hint_1:
+    "Kleuren werken bij “Kleuren op basis van: agenda”, labels in het afspraakvenster. Icoon = mdi-icoon vóór de titel. “Titel uit veld” gebruikt bijv.",
+  cal_hint_2: "in plaats van",
+  cal_hint_3: "als afspraaktitel.",
+  g_phone: "📱 Telefoon & prikbord",
+  o_auto_phone: "Automatisch vinden (via de persoon)",
+  l_notify: "Telefoon (companion-app)",
+  h_notify: "Berichten van de wandtablet en ritherinneringen komen hier",
+  l_eta: "Reistijd naar huis (sensor, minuten)",
+  h_eta: "bijv. een Waze- of Google-reistijdsensor: “over 12 min thuis” zolang onderweg",
+  l_pinboard: "Prikbord (takenlijst)",
+  h_pinboard: "Open punten verschijnen als briefjes; iedereen voegt toe via telefoon of spraak",
+  l_message_entity: "Wandberichten (input_text)",
+  h_message_entity:
+    "“Naam: tekst” in deze helper verschijnt groot op de wand; de automatiseringssjabloon schrijft antwoorden van de telefoon hierheen",
+  l_message_hours: "Bericht tonen gedurende (uur)",
+  l_show_presence: "Tonen waar iedereen echt was",
+  h_show_presence:
+    "“sinds 17:10” in de status en de plaatsen van vandaag als strook in de tijdlijn",
+  l_ping_topics: "Berichtonderwerpen",
+  h_ping_topics: "bijv. “🍽️ Het eten is klaar”; een “?” vooraan vraagt om antwoord",
+  l_ride_push: "Ritherinnering aan de bestuurder (min vooraf, 0 = uit)",
+  s_look: "Uiterlijk",
+  st_classic: "Klassiek",
+  st_planner: "Planner",
+  st_blueprint: "Bouwtekening",
+  st_aurora: "Aurora",
+  st_concrete: "Beton & hout",
+  st_night: "Sterrenhemel",
+  st_contrast: "Hoog contrast",
+  st_clear: "Helder",
+  pal_default: "Standaard",
+  pal_pastel: "Pastel",
+  pal_vivid: "Fel",
+  pal_earth: "Aardetinten",
+  pal_colorblind: "Kleurenblind-veilig",
+  pal_system: "Systeem",
+  l_accent_color: "Accentkleur",
+  l_now_color: "Nu-lijn",
+  l_background_color: "Achtergrond",
+  l_background_image: "Eigen achtergrondafbeelding",
+  h_background_image: "bijv. /local/gezin.jpg of media-source://media_source/local/fotos/tuin.jpg",
+  l_background_dim: "Afbeelding bedekt met de kaartkleur",
+  h_background_dim: "Meer = tekst beter leesbaar, minder = meer van de afbeelding",
+  l_ha_theme: "Thema voor deze kaart (geïnstalleerde Home Assistant-thema's)",
+  h_ha_theme:
+    "Geldt voor de stijl Klassiek; de andere stijlen hebben eigen kleuren. Licht en donker volgen Home Assistant.",
+  look_hint:
+    "A = uit je Home Assistant-thema. Lichte en donkere modus blijven werken; tekst blijft op elke achtergrond leesbaar.",
+  l_month_table_weekend_line_width: "Weekenden: lijndikte",
+  l_month_table_weekend_background_opacity: "Weekenden: dekking van de achtergrond",
+  l_month_table_marker_line_width: "Agendamarkeringen: lijndikte",
+  l_month_table_marker_background_opacity: "Agendamarkeringen: dekking van de achtergrond",
+  h_month_table_weekend_line_width:
+    "0–12 px. 0 verbergt de lijn. Standaard: links 4 px, onder 3 px.",
+  h_month_table_marker_line_width:
+    "0–12 px. 0 verbergt de lijn. Standaard: links 4 px, onder 3 px.",
+  h_month_table_weekend_background_opacity:
+    "0–100%. 0 geeft geen achtergrond; 100 gebruikt de volle kleur. Standaard: 24%.",
+  h_month_table_marker_background_opacity:
+    "0–100%. 0 geeft geen achtergrond; 100 gebruikt de volle kleur. Standaard: 24%.",
+  l_month_table_weekend_style: "Stijl van de weekendmarkering",
+  l_month_table_marker_style: "Stijl van de agendamarkering",
+  h_month_table_weekend_style:
+    "Lijn links, achtergrond, beide of onderstreept. Standaard: achtergrond.",
+  h_month_table_marker_style:
+    "Standaard: lijn links en achtergrond. Over de hele rij lopen achtergronden en onderstrepingen door; de linkerlijn blijft bij de datum.",
+  o_highlight_line: "Alleen lijn links",
+  o_highlight_background: "Alleen achtergrond",
+  o_highlight_both: "Lijn links en achtergrond",
+  o_highlight_underline: "Onderstreept",
+  l_header_position: "Titel en weergaveknoppen: positie",
+  l_navigation_position: "Maand-/weeknavigatie: positie",
+  l_navigation_layout: "Indeling van de navigatieknoppen",
+  l_equal_view_buttons: "Weergaveknoppen: allemaal zo breed als het langste label",
+  l_controls_height: "Minimale hoogte van de knoppen",
+  l_controls_font_size: "Tekengrootte van de knoppen",
+  l_navigation_arrow_width: "Minimale breedte van de navigatiepijlen",
+  l_month_table_fill_height: "Maandtabel: beschikbare schermhoogte vullen",
+  l_month_table_saturday_color: "Maandtabel: kleur voor zaterdag",
+  l_month_table_sunday_color: "Maandtabel: kleur voor zondag",
+  l_month_table_weekend_full_row: "Weekendkleur over de hele dagrij",
+  l_month_table_marker_full_row: "Kleur van de markeringsagenda over de hele dagrij",
+  h_month_table_weekend_full_row:
+    "Trekt weekendachtergronden en onderstrepingen door naar de personen. Los van agendamarkeringen. Standaard uit.",
+  h_month_table_marker_full_row:
+    "Trekt agenda-achtergronden en onderstrepingen door naar de personen. Agendakleuren gaan voor weekendkleuren. Standaard uit.",
+  l_month_table_today_style: "Maandtabel: vandaag markeren",
+  l_month_table_today_color: "Vandaag: markeerkleur",
+  l_month_table_today_outline_width: "Vandaag: dikte van de omlijning",
+  h_month_table_today_color: "Leeg gebruikt de accentkleur van het thema.",
+  o_today_background: "Rij inkleuren",
+  o_today_outline: "Hele rij omlijnen",
+  h_month_table_marker_mode:
+    "Alleen kleur toont standaard een balk links. De aparte markeerstijl regelt lijnen en achtergronden.",
+  l_month_table_marker_calendars: "Maandtabel: agenda's die de datum markeren",
+  l_month_table_marker_keep_columns: "Markeringsagenda's ook in de persoonskolommen tonen",
+  l_month_table_marker_mode: "Datummarkering: weergave",
+  l_month_table_marker_color: "Datummarkering: eigen markeerkleur",
+  l_month_table_marker_text_color: "Datummarkering: tekstkleur",
+  l_month_table_marker_font_size: "Datummarkering: tekengrootte",
+  l_month_table_marker_grow: "Rijen laten groeien voor markeringstekst",
+  l_month_table_date_width: "Maandtabel: minimale breedte van de datumkolom",
+  h_controls_height: "Voor aanraakschermen bijv. 44 px. Leeg houdt de huidige grootte.",
+  h_month_table_fill_height:
+    "Rekt korte maanden uit tot onderaan het scherm; volle rijen kunnen meer ruimte nodig hebben.",
+  h_month_table_marker_calendars:
+    "Elke agenda, ook zonder persoon. Alleen het datumveld wordt gemarkeerd.",
+  h_month_table_marker_keep_columns:
+    "Uit verbergt in deze weergave aparte kolommen en deze afspraken in gemengde kolommen.",
+  h_month_table_marker_color:
+    "Leeg gebruikt de agendakleur, daarna de persoonskleur. Bij overlap wint de eerst gekozen agenda.",
+  h_month_table_marker_grow:
+    "Uit: tekst gebruikt vrije ruimte en wordt zo nodig afgekapt; kleur en tooltip blijven zichtbaar. Aan: rijen groeien mee.",
+  h_month_table_date_width:
+    "92–280 px, standaard 92 px. Agenda's maken de kolom nooit breder; grotere datumletters passen nog steeds.",
+  h_month_table_saturday_color: "Tint voor de datumvelden op zaterdag.",
+  h_month_table_sunday_color: "Tint voor de datumvelden op zondag.",
+  o_top: "Boven",
+  o_bottom: "Onder",
+  o_nav_compact: "Bij elkaar",
+  o_nav_spread: "Pijl links / datum in het midden / pijl rechts",
+  o_marker_text: "Tekst onder de datum",
+  o_marker_chip: "Afspraakblok onder de datum",
+  o_marker_indicator: "Alleen kleur",
+  l_card_height: "Vaste kaarthoogte",
+  l_month_table_full_height: "De hele maand tonen in de maandtabel",
+  l_month_table_inline_date: "Maandtabel: weekdag en datum op één regel",
+  l_month_table_compact_header: "Maandtabel: avatar naast de naam",
+  l_month_table_font_size: "Maandtabel: tekengrootte",
+  l_month_table_row_height: "Maandtabel: minimale rijhoogte",
+  l_month_table_row_padding: "Maandtabel: verticale binnenruimte",
+  l_month_table_event_gap: "Maandtabel: ruimte tussen afspraken",
+  h_card_height: "Inclusief titel en navigatie. Leeg of 0 voor automatische hoogte.",
+  h_month_table_full_height:
+    "Toont alle rijen zonder eigen verticale schuifbalk. Op kleinere schermen kan het dashboard nog wel schuiven.",
+  h_month_table_inline_date:
+    "Bijv. ma 01.10. Het weer blijft eronder; de datumkolom groeit zo nodig mee",
+  h_month_table_compact_header: "Lagere kolomkoppen met avatar en naam naast elkaar",
+  h_month_table_font_size:
+    "Basisgrootte voor datums en namen; afspraken en tijden schalen mee. Leeg houdt de bestaande groottes (datum: 12,5 px)",
+  h_month_table_row_height:
+    "Minimale hoogte van de inhoud, plus binnenruimte. Volle rijen groeien mee. Standaard: 48 px",
+  h_month_table_row_padding:
+    "Minder binnenruimte maakt rijen en afspraakblokken compacter. Standaard: 4 px",
+  h_month_table_event_gap: "Verticale ruimte tussen afspraken in een cel. Standaard: 3 px",
+};
+
+const FR: Dict = {
+  /* ---- field labels ---------------------------------------------- */
+  l_title: "Titre de la carte",
+  l_refresh_interval: "Actualisation auto (sec., 0 = désactivé)",
+  l_view: "Vue par défaut",
+  l_views: "Vues disponibles (sélecteur)",
+  l_time_grid: "Grille horaire",
+  l_start_hour: "Heure de début",
+  l_end_hour: "Heure de fin",
+  l_hour_height: "Hauteur par heure",
+  l_hour_width: "Chronologie : largeur par heure",
+  l_fit_height: "Ajustement auto : compresser la journée pour éviter le défilement",
+  l_full_height: "Pleine hauteur : étirer jusqu'en bas de l'écran",
+  l_trim_hours: "Masquer les heures vides aux extrémités",
+  l_col_min_width: "Largeur min. de colonne par personne",
+  l_background_hours: "Afficher les événements longs en bande de fond dès (h)",
+  l_max_columns: "Colonnes max. par jour",
+  l_first_day: "La semaine commence le",
+  l_scroll_to_now: "Défilement auto vers l'heure actuelle",
+  l_swipe: "Glisser pour changer de page",
+  l_night_start: "Écran de nuit à partir de",
+  l_night_end: "Écran de nuit jusqu'à",
+  l_night_wake_entity: "Réveil par mouvement",
+  l_screensaver_media: "Économiseur d'écran photo (dossier média)",
+  l_screensaver_after: "Photos après (min sans contact)",
+  l_screensaver_interval: "Secondes par photo",
+  l_day_offset: "Commencer à (jours à partir d'aujourd'hui)",
+  l_slim_header: "En-tête compact",
+  l_color_by: "Colorer par",
+  l_show_weekends: "Afficher le week-end",
+  l_show_now_line: "Ligne de l'heure actuelle",
+  l_dim_past: "Estomper les événements passés",
+  l_show_progress: "Afficher la barre de progression",
+  l_hide_patterns: "Masquer les événements",
+  l_show_patterns: "Afficher uniquement les événements contenant",
+  l_replace_patterns: "Remplacer les titres",
+  l_filter_duplicates: "Fusionner les doublons",
+  l_hide_past: "Agenda : masquer les jours passés",
+  l_tentative_patterns: "Marquer comme provisoire",
+  l_auto_icons: "Icônes auto par mot-clé",
+  l_icon_patterns: "Règles d'icônes personnalisées",
+  l_show_focus: "Barre « En cours / à suivre »",
+  l_simple: "Mode simple (grands-parents, enfants)",
+  h_simple:
+    "Gros caractères, seulement maintenant/jour/tâches, personne ne modifie – regarder et cocher. Icônes et cases s’activent seules",
+  l_event_qr: "Code QR dans l’événement",
+  h_event_qr:
+    "Scanner avec le téléphone : ajouter l’événement à son calendrier ou obtenir l’itinéraire",
+  l_show_search: "Bouton de recherche (afficher seulement les événements contenant un texte)",
+  l_task_check: "Cocher les tâches sur le tableau",
+  h_task_check:
+    "Une case à côté de chaque tâche la marque comme faite dans sa liste ; « Annuler » la rétablit.",
+  l_show_overdue: "Compteur « en retard » à côté du titre",
+  h_show_overdue:
+    "Affiche « 3 en retard » tant que des tâches sont en retard ; disparaît quand tout est fait.",
+  h_show_search:
+    "Cherche dans le titre, le lieu, les notes et la personne sur la période affichée.",
+  l_show_alerts: "Bilan du jour (doublons, creux, personne à la maison)",
+  l_gap_min: "Signaler un creux dès (min, 0 = désactivé)",
+  l_late_warning: "Avertir si encore à la maison (min avant, 0 = désactivé)",
+  l_drag_drop: "Déplacer les événements par glisser-déposer (vue jour)",
+  l_family_calendars: "Calendriers familiaux",
+  l_mealie_entry: "Mealie (ingrédients de la recette)",
+  h_mealie_entry:
+    "Choisissez votre intégration Mealie : un repas sans ingrédients dans la note les reçoit de sa recette",
+  l_meal_calendars: "Plan de repas (calendriers)",
+  h_meal_calendars:
+    "p. ex. le plan de repas Mealie ou un calendrier local : affiché en premier avec 🍽 ; un appui montre la recette et les ingrédients",
+  l_shopping_list: "Liste de courses pour les ingrédients",
+  h_shopping_list:
+    "N’importe quelle liste todo (Bring!, locale …) : un appui y ajoute les ingrédients manquants",
+  l_lock: "Verrou : seuls les admins modifient",
+  h_lock:
+    "Les autres utilisateurs peuvent regarder et cocher, mais pas créer, déplacer, modifier ou supprimer des événements ni ajouter des tâches",
+  l_lists: "Listes côte à côte",
+  h_lists: "Listes todo sous la vue jour (courses, ménage …) : cocher et ajouter directement",
+  l_quick_add: "Événement en une phrase",
+  h_quick_add:
+    "« Ben football Saturday 11am » – qui, quoi, quand en allemand ou en anglais ; ouvre l’événement pour vérifier",
+  l_ai_import: "Dates d’une lettre (AI Task)",
+  h_ai_import:
+    "Collez une lettre d’école ou un e-mail ; l’AI Task de Home Assistant trouve les dates, vous les vérifiez. Nécessite une entité AI Task",
+  l_countdowns: "Comptes à rebours",
+  l_countdown_days: "Horizon des comptes à rebours",
+  l_weather_entity: "Entité météo",
+  l_show_weather: "Afficher la météo",
+  l_hide_empty_persons: "Semaine/tableau du mois : masquer les personnes sans événement",
+  l_week_dates: "Semaine : afficher la date sous le jour",
+  l_auto_return: "Retour à la vue initiale après inactivité (min, 0 = désactivé)",
+  l_event_size: "Taille de police des événements",
+  l_radius: "Rayon des coins des blocs",
+  l_past_opacity: "Opacité des événements passés",
+  l_name: "Nom d'affichage",
+  l_person: "Personne (avatar et statut)",
+  l_calendar: "Calendriers (plusieurs possibles)",
+  l_tasks: "Listes de tâches (les échéances apparaissent sur le tableau)",
+  l_dnd_entity: "Ne pas déranger (capteur du téléphone)",
+  h_dnd_entity:
+    "Le capteur ne pas déranger (Android) ou concentration (iOS) de l’app : 🔕 sur le tableau, les messages arrivent en silence",
+  l_present_entity: "Présent tant que … (entité)",
+  h_present_entity:
+    "p. ex. un input_boolean ou une personne : la colonne se replie tant qu’elle indique « absent » (off, not_home, 0)",
+  l_present_state: "… a l’un de ces états",
+  h_present_state:
+    "Facultatif : les états qui veulent dire « présent », p. ex. « Papa » pour un input_select",
+  l_present_from: "Présent la semaine du",
+  h_present_from: "Garde alternée : n’importe quel jour d’une semaine où la personne est là",
+  l_present_every: "… puis toutes les N semaines",
+  h_present_every: "2 = une semaine sur deux",
+  l_color: "Couleur personnalisée (hex, optionnel)",
+  l_badges: "Badges (ex. batterie, capteurs)",
+  l_hidden: "Masqué au démarrage",
+  l_driver: "Conduit (chercher, déposer)",
+  l_title_prefix:
+    "Uniquement les événements avec cette abréviation (filtre tous les calendriers de la personne)",
+  h_title_prefix:
+    "Une abréviation par personne suffit, ex. R. Reconnu : « R: … », « R+B: … », « B/R - … », « [R] … », « … (R) » ; majuscules et accents sans importance. Plusieurs : séparer par « ; ».",
+  h_claim_prefix:
+    "Une abréviation par personne suffit, ex. R. Les communes (« R+B: … ») apparaissent dans chaque colonne nommée. Sur un calendrier partagé, le nom de la personne compte aussi.",
+  l_claim_prefix: "Abréviation pour les calendriers partagés (recommandé)",
+  l_ride_patterns: "Mots pour les trajets",
+  l_private_patterns: "Événements privés",
+  l_birthday_age: "Anniversaires avec âge",
+  l_compact: "Disposition compacte",
+  l_map_url: "Lien de carte (modèle)",
+
+  /* ---- helper texts ---------------------------------------------- */
+  h_scroll_to_now:
+    "Vue jour sur l'heure actuelle, chronologie sur la ligne actuelle, agenda sur aujourd'hui",
+  h_swipe:
+    "Écrans tactiles : glisser à gauche ou à droite pour le jour, la semaine ou le mois suivant/précédent",
+  h_night_start:
+    "Tablette murale : horloge sombre et tamisée avec les prochains événements ; toucher réveille le tableau",
+  h_night_end: "Matin : retour au tableau normal",
+  h_screensaver_media:
+    "Un dossier de Média, ex. media-source://media_source/local/photos – diaporama avec horloge après un temps sans contact ; toucher ramène le tableau",
+  h_night_wake_entity:
+    "Capteur de mouvement ou présence : lorsqu'il passe à « on », le tableau se réveille comme après un appui",
+  h_day_offset:
+    "0 = aujourd'hui, 1 = demain, -1 = hier. Pour un écran devant afficher le jour suivant",
+  h_slim_header:
+    "Les boutons des jours remontent sur la ligne de navigation et l'avatar se place à côté du nom – économise environ 40 px",
+  h_hide_patterns: "Motifs de texte, ex. « Récréation » – les correspondances sont masquées",
+  h_show_patterns:
+    "Liste blanche : uniquement les événements dont le titre contient l'un des motifs",
+  h_replace_patterns: "ex. « Vie de classe => Cours » (sans => le texte est supprimé)",
+  h_tentative_patterns: "Les correspondances sont affichées en pointillés / translucides",
+  h_filter_duplicates:
+    "Un même événement présent dans plusieurs calendriers n'est affiché qu'une fois",
+  h_hide_past:
+    "La liste commence aujourd'hui. Revenir à une semaine précédente affiche toujours tout",
+  h_auto_return: "Kiosque : revient à « aujourd'hui » après X minutes sans contact",
+  h_background_hours: "0 = désactivé. Événements longs (garderie…) affichés en bande discrète",
+  h_fit_height: "Compresse la journée jusqu'à ce que tout soit visible sans défiler",
+  h_full_height: "Pour vue panneau / tablette murale",
+  h_trim_hours: "Affiche uniquement les heures contenant réellement des événements",
+  h_col_min_width: "En dessous de cette valeur, le tableau défile horizontalement",
+  h_family_calendars:
+    "Calendriers pour tous – jours fériés, poubelles, vacances scolaires. Affichés au-dessus des personnes, jamais comptés comme doublons",
+  h_countdowns:
+    'Vue actuelle : mots comme vacances ou anniversaire - les événements correspondants s\'affichent en puces "dans 12 jours"',
+  h_countdown_days: "Nombre de jours à l'avance pour l'affichage des comptes à rebours (défaut 60)",
+  h_weather_entity: "Prévisions du jour dans l'en-tête (emplacement HA)",
+  h_auto_icons:
+    "ex. médecin → 🩺, sport → 🏃, anniversaire → 🎂 (les titres avec emoji restent intacts)",
+  h_icon_patterns: "Règles perso, ex. « Mamie => 👵 »",
+  h_show_focus: "Barre compacte au-dessus des vues : ce qui est en cours / ce qui suit",
+  h_show_alerts:
+    "Puces au-dessus des vues jour et chronologie : personne réservée deux fois, créneau sans surveillance entre deux événements, ou tout le monde absent en même temps",
+  h_gap_min:
+    "Durée minimale d'un creux entre deux événements d'une personne avant de déclencher une alerte",
+  h_late_warning:
+    "Un événement avec lieu commence bientôt et l'entité personne indique toujours à la maison : alerte dans le bilan du jour et la vue actuelle",
+  h_drag_drop:
+    "Calendriers modifiables uniquement ; glisser pour déplacer, bord inférieur pour changer la durée",
+  h_views: "Quels sélecteurs apparaissent en haut",
+  h_tasks:
+    "Les tâches ouvertes dues aujourd'hui – et en retard – s'affichent en puces. Cochez-les sur le tableau (« Cocher les tâches sur le tableau » sous Apparence) ou dans votre application todo",
+  h_badges: "Petites puces sous l'en-tête de la personne ; cliquer ouvre les détails",
+  h_color: "Laisser vide pour utiliser la couleur de la palette",
+  h_hidden: "La colonne démarre réduite ; un clic sur l'en-tête la rétablit",
+  h_driver:
+    "Les trajets comme « chercher Mia » reçoivent un conducteur ; le bilan du jour avertit si personne ne conduit ou si le conducteur est occupé",
+  h_ride_patterns: "Vide = chercher, déposer, trajet, pick up, drop off …",
+  h_birthday_age: "« Anniversaire Mamie (1946) » ou « Max *2019 » s'affiche « … (aura 80 ans) »",
+  h_private_patterns:
+    "Texte dans le titre ou la description, ex. « #privé » – affiche uniquement « Privé » et l'heure",
+  h_compact: "Polices plus petites et espacements réduits en un seul bouton",
+  h_map_url: "{location} est remplacé, ex. https://maps.apple.com/?q={location}",
+
+  /* ---- option labels --------------------------------------------- */
+  o_person: "Personne",
+  o_location: "Lieu",
+  o_calendar: "Calendrier",
+  o_monday: "Lundi",
+  o_sunday: "Dimanche",
+  o_today: "Aujourd'hui (semaine glissante)",
+
+  /* ---- group titles ---------------------------------------------- */
+  g_views: "🗓 Vues",
+  g_layout: "📐 Disposition et taille",
+  g_filters: "🧹 Filtres et nettoyage",
+  g_tasks: "✅ Tâches, listes & repas",
+  l_show_tasks: "Tâches sur le tableau",
+  h_show_tasks:
+    "Affiche les listes de tâches des personnes (par personne sous Personnes → Listes de tâches) en puces, dans la vue tâches et le compteur",
+  g_looks: "🎨 Apparence (réglages fins)",
+  g_kiosk: "🖥 Kiosque et extras",
+
+  /* ---- wizard ----------------------------------------------------- */
+  w_title: "👨‍👩‍👧‍👦 Bienvenue sur le tableau familial !",
+  w_text:
+    "Prêt en deux clics – la carte détecte automatiquement votre famille à partir des entités personne et calendrier de votre Home Assistant.",
+  w_detect: "✨ Étape 1 : détecter les personnes automatiquement",
+  w_hint:
+    "Ensuite, en option : choisissez un profil (ci-dessous) ou affinez les réglages dans les groupes. Vous pouvez aussi ajouter des personnes manuellement :",
+  w_empty: "＋ Démarrer à vide",
+
+  /* ---- presets ---------------------------------------------------- */
+  p_tablet: "🖥 Tablette murale",
+  p_tablet_title: "Plein écran, ajustement auto, retour à aujourd'hui",
+  p_phone: "📱 Téléphone",
+  p_phone_title: "Agenda comme vue de départ, colonnes compactes",
+  p_reset: "🧩 Défaut",
+  p_reset_title: "Réinitialiser les paramètres de disposition",
+
+  /* ---- sections & controls ---------------------------------------- */
+  s_persons: "Personnes",
+  s_calendars: "Calendriers (couleur et libellé)",
+  s_settings: "Paramètres",
+  b_add_person: "＋ Ajouter une personne",
+  b_detect: "✨ Détecter automatiquement",
+  b_up: "Monter",
+  b_down: "Descendre",
+  b_remove: "Supprimer",
+  b_auto: "Automatique",
+  ph_label: "Libellé personnalisé",
+  ph_icon: "Icône, ex. mdi:school",
+  ph_title_field: "Titre depuis le champ (ex. description)",
+  cal_private: "Privé – afficher uniquement « Privé » et l'heure",
+  cal_route: "Partagé – envoyer les événements « Nom … » à cette personne (préfixe à récupérer)",
+  cal_strip: "Retirer le nom du titre dans sa colonne",
+  cal_names: "Les prénoms comptent aussi comme abréviations",
+  person_n: "Personne",
+  cal_hint_1:
+    "Les couleurs s'appliquent avec « Colorer par : calendrier », les libellés dans la boîte de dialogue. Icône = icône mdi devant le titre. « Titre depuis le champ » utilise ex.",
+  cal_hint_2: "au lieu de",
+  cal_hint_3: "comme titre d'événement.",
+  g_phone: "📱 Téléphone et tableau d'affichage",
+  o_auto_phone: "Trouver automatiquement (via la personne)",
+  l_notify: "Téléphone (application compagnon)",
+  h_notify: "Les messages de la tablette murale et les rappels de trajet arrivent ici",
+  l_eta: "Temps de trajet jusqu'à la maison (capteur, minutes)",
+  h_eta:
+    "ex. un capteur de temps de trajet Waze ou Google : « à la maison dans 12 min » en déplacement",
+  l_pinboard: "Tableau d'affichage (liste de tâches)",
+  h_pinboard:
+    "Les éléments ouverts apparaissent en notes ; chacun ajoute depuis le téléphone ou à la voix",
+  l_message_entity: "Messages muraux (input_text)",
+  h_message_entity:
+    "« Nom : texte » dans cet assistant s'affiche en grand au mur ; le modèle d'automatisation y écrit les réponses du téléphone",
+  l_message_hours: "Afficher un message pendant (heures)",
+  l_show_presence: "Montrer où chacun était vraiment",
+  h_show_presence:
+    "« depuis 17:10 » dans le statut, et les lieux du jour en bande dans la chronologie",
+  l_ping_topics: "Sujets de message",
+  h_ping_topics: "ex. « 🍽️ À table ! » ; un « ? » au début demande une réponse",
+  l_ride_push: "Rappel de trajet au conducteur (min avant, 0 = désactivé)",
+  s_look: "Apparence",
+  st_classic: "Classique",
+  st_planner: "Agenda papier",
+  st_blueprint: "Plan d'architecte",
+  st_aurora: "Aurore",
+  st_concrete: "Béton et bois",
+  st_night: "Ciel étoilé",
+  st_contrast: "Contraste élevé",
+  st_clear: "Épuré",
+  pal_default: "Standard",
+  pal_pastel: "Pastel",
+  pal_vivid: "Vif",
+  pal_earth: "Tons terre",
+  pal_colorblind: "Adapté au daltonisme",
+  pal_system: "Système",
+  l_accent_color: "Couleur d'accent",
+  l_now_color: "Ligne de l'heure actuelle",
+  l_background_color: "Arrière-plan",
+  l_background_image: "Image de fond personnelle",
+  h_background_image:
+    "p. ex. /local/famille.jpg ou media-source://media_source/local/photos/jardin.jpg",
+  l_background_dim: "Image couverte par la couleur de la carte",
+  h_background_dim: "Plus = texte plus lisible, moins = plus d’image",
+  l_ha_theme: "Thème pour cette carte (thèmes Home Assistant installés)",
+  h_ha_theme:
+    "S'applique au style Classique ; les autres styles ont leurs propres couleurs. Clair et sombre suivent Home Assistant.",
+  look_hint:
+    "A = selon votre thème Home Assistant. Les modes clair et sombre continuent de fonctionner ; le texte reste lisible sur tout fond.",
+  l_month_table_weekend_line_width: "Week-ends : épaisseur de la ligne",
+  l_month_table_weekend_background_opacity: "Week-ends : opacité du fond",
+  l_month_table_marker_line_width: "Repères d'agenda : épaisseur de la ligne",
+  l_month_table_marker_background_opacity: "Repères d'agenda : opacité du fond",
+  h_month_table_weekend_line_width:
+    "0–12 px. 0 masque la ligne. Par défaut : 4 px à gauche, 3 px en bas.",
+  h_month_table_marker_line_width:
+    "0–12 px. 0 masque la ligne. Par défaut : 4 px à gauche, 3 px en bas.",
+  h_month_table_weekend_background_opacity:
+    "0–100 %. 0 : aucun fond ; 100 : couleur pleine. Par défaut : 24 %.",
+  h_month_table_marker_background_opacity:
+    "0–100 %. 0 : aucun fond ; 100 : couleur pleine. Par défaut : 24 %.",
+  l_month_table_weekend_style: "Style de mise en valeur du week-end",
+  l_month_table_marker_style: "Style des repères d'agenda",
+  h_month_table_weekend_style: "Ligne à gauche, fond, les deux ou soulignement. Par défaut : fond.",
+  h_month_table_marker_style:
+    "Par défaut : ligne à gauche et fond. Sur toute la ligne, le fond et le soulignement s'étendent ; la ligne de gauche reste à la date.",
+  o_highlight_line: "Ligne à gauche seulement",
+  o_highlight_background: "Fond seulement",
+  o_highlight_both: "Ligne à gauche et fond",
+  o_highlight_underline: "Soulignement",
+  l_header_position: "Titre et boutons de vue : position",
+  l_navigation_position: "Navigation mois/semaine : position",
+  l_navigation_layout: "Disposition des boutons de navigation",
+  l_equal_view_buttons: "Boutons de vue : tous aussi larges que le plus long libellé",
+  l_controls_height: "Hauteur minimale des boutons",
+  l_controls_font_size: "Taille de police des boutons",
+  l_navigation_arrow_width: "Largeur minimale des flèches de navigation",
+  l_month_table_fill_height: "Tableau du mois : remplir la hauteur de l'écran",
+  l_month_table_saturday_color: "Tableau du mois : couleur du samedi",
+  l_month_table_sunday_color: "Tableau du mois : couleur du dimanche",
+  l_month_table_weekend_full_row: "Couleur du week-end sur toute la ligne du jour",
+  l_month_table_marker_full_row: "Couleur de l'agenda repère sur toute la ligne du jour",
+  h_month_table_weekend_full_row:
+    "Étend le fond et le soulignement du week-end aux personnes. Indépendant des repères d'agenda. Désactivé par défaut.",
+  h_month_table_marker_full_row:
+    "Étend le fond et le soulignement des agendas aux personnes. Les agendas priment sur le week-end. Désactivé par défaut.",
+  l_month_table_today_style: "Tableau du mois : mettre aujourd'hui en valeur",
+  l_month_table_today_color: "Aujourd'hui : couleur de mise en valeur",
+  l_month_table_today_outline_width: "Aujourd'hui : épaisseur du contour",
+  h_month_table_today_color: "Vide : couleur d'accent du thème.",
+  o_today_background: "Ligne teintée",
+  o_today_outline: "Contour autour de toute la ligne",
+  h_month_table_marker_mode:
+    "L'indicateur de couleur montre par défaut une barre à gauche. Le style séparé règle les lignes et les fonds.",
+  l_month_table_marker_calendars: "Tableau du mois : agendas qui marquent la date",
+  l_month_table_marker_keep_columns:
+    "Afficher aussi les agendas repères dans les colonnes des personnes",
+  l_month_table_marker_mode: "Repère de date : affichage",
+  l_month_table_marker_color: "Repère de date : couleur personnalisée",
+  l_month_table_marker_text_color: "Repère de date : couleur du texte",
+  l_month_table_marker_font_size: "Repère de date : taille de police",
+  l_month_table_marker_grow: "Agrandir les lignes pour le texte des repères",
+  l_month_table_date_width: "Tableau du mois : largeur minimale de la colonne des dates",
+  h_controls_height: "Pour un écran tactile, essayez 44 px. Vide garde la taille actuelle.",
+  h_month_table_fill_height:
+    "Étire les mois courts jusqu'au bas de l'écran ; les lignes chargées peuvent demander plus de place.",
+  h_month_table_marker_calendars:
+    "Tout agenda, même sans personne associée. Seul le champ de la date est marqué.",
+  h_month_table_marker_keep_columns:
+    "Désactivé : masque dans cette vue les colonnes dédiées et ces événements dans les colonnes mixtes.",
+  h_month_table_marker_color:
+    "Vide : couleur de l'agenda, puis de la personne. En cas de chevauchement, le premier agenda choisi l'emporte.",
+  h_month_table_marker_grow:
+    "Désactivé : le texte utilise la place libre et est coupé au besoin ; couleur et infobulle restent visibles. Activé : les lignes s'agrandissent.",
+  h_month_table_date_width:
+    "92–280 px, 92 px par défaut. Les agendas n'élargissent jamais la colonne ; les grandes polices de date tiennent toujours.",
+  h_month_table_saturday_color: "Teinte des dates du samedi.",
+  h_month_table_sunday_color: "Teinte des dates du dimanche.",
+  o_top: "En haut",
+  o_bottom: "En bas",
+  o_nav_compact: "Groupés",
+  o_nav_spread: "Flèche gauche / date centrée / flèche droite",
+  o_marker_text: "Texte sous la date",
+  o_marker_chip: "Bloc d'événement sous la date",
+  o_marker_indicator: "Indicateur de couleur seulement",
+  l_card_height: "Hauteur fixe de la carte",
+  l_month_table_full_height: "Afficher le mois entier dans le tableau du mois",
+  l_month_table_inline_date: "Tableau du mois : jour et date sur une ligne",
+  l_month_table_compact_header: "Tableau du mois : avatar à côté du nom",
+  l_month_table_font_size: "Tableau du mois : taille de police",
+  l_month_table_row_height: "Tableau du mois : hauteur minimale des lignes",
+  l_month_table_row_padding: "Tableau du mois : marge intérieure verticale",
+  l_month_table_event_gap: "Tableau du mois : espace entre les événements",
+  h_card_height: "Titre et navigation compris. Vide ou 0 pour une hauteur automatique.",
+  h_month_table_full_height:
+    "Affiche toutes les lignes sans barre de défilement interne. Sur un petit écran, le tableau de bord peut encore défiler.",
+  h_month_table_inline_date:
+    "Par ex. lun. 01.10. La météo reste en dessous ; la colonne s'élargit au besoin",
+  h_month_table_compact_header: "En-têtes moins hauts, avatar et nom côte à côte",
+  h_month_table_font_size:
+    "Taille de base des dates et des noms ; événements et heures suivent. Vide garde les tailles actuelles (date : 12,5 px)",
+  h_month_table_row_height:
+    "Hauteur minimale du contenu, plus la marge intérieure. Les lignes chargées s'agrandissent. Par défaut : 48 px",
+  h_month_table_row_padding:
+    "Moins de marge rend les lignes et les événements plus compacts. Par défaut : 4 px",
+  h_month_table_event_gap: "Espace vertical entre les événements d'une cellule. Par défaut : 3 px",
+};
+
+const ES: Dict = {
+  /* ---- field labels ---------------------------------------------- */
+  l_title: "Título de la tarjeta",
+  l_refresh_interval: "Actualización automática (seg., 0 = desactivado)",
+  l_view: "Vista predeterminada",
+  l_views: "Vistas disponibles (selector)",
+  l_time_grid: "Cuadrícula de tiempo",
+  l_start_hour: "Hora de inicio",
+  l_end_hour: "Hora de fin",
+  l_hour_height: "Altura por hora",
+  l_hour_width: "Línea de tiempo: ancho por hora",
+  l_fit_height: "Autoajuste: comprimir el día para que quepa sin desplazar",
+  l_full_height: "Altura completa: estirar hasta el borde inferior de la pantalla",
+  l_trim_hours: "Ocultar horas vacías en los extremos",
+  l_col_min_width: "Ancho mín. de columna por persona",
+  l_background_hours: "Mostrar eventos largos como banda de fondo desde (h)",
+  l_max_columns: "Máx. de columnas por día",
+  l_first_day: "La semana empieza el",
+  l_scroll_to_now: "Desplazamiento automático a ahora",
+  l_swipe: "Deslizar para pasar página",
+  l_night_start: "Pantalla nocturna desde",
+  l_night_end: "Pantalla nocturna hasta",
+  l_night_wake_entity: "Despertar con movimiento",
+  l_screensaver_media: "Salvapantallas de fotos (carpeta multimedia)",
+  l_screensaver_after: "Fotos tras (min sin tocar)",
+  l_screensaver_interval: "Segundos por foto",
+  l_day_offset: "Empezar en (días desde hoy)",
+  l_slim_header: "Encabezado compacto",
+  l_color_by: "Colorear por",
+  l_show_weekends: "Mostrar fin de semana",
+  l_show_now_line: "Línea de hora actual",
+  l_dim_past: "Atenuar eventos pasados",
+  l_show_progress: "Mostrar barra de progreso",
+  l_hide_patterns: "Ocultar eventos",
+  l_show_patterns: "Mostrar solo eventos que coincidan con",
+  l_replace_patterns: "Reemplazar títulos",
+  l_filter_duplicates: "Combinar eventos duplicados",
+  l_hide_past: "Agenda: ocultar días pasados",
+  l_tentative_patterns: "Marcar como provisional",
+  l_auto_icons: "Iconos automáticos por palabra clave",
+  l_icon_patterns: "Reglas de iconos personalizadas",
+  l_show_focus: "Barra «Ahora / próximo»",
+  l_simple: "Modo sencillo (abuelos, niños)",
+  h_simple:
+    "Letra grande, solo ahora/día/tareas, nadie edita – mirar y marcar. Iconos y casillas se activan solos",
+  l_event_qr: "Código QR en el evento",
+  h_event_qr: "Escanéalo con el teléfono: añade el evento a tu calendario o ve la ruta",
+  l_show_search: "Botón de búsqueda (mostrar solo eventos con un texto)",
+  l_task_check: "Marcar tareas en el panel",
+  h_task_check:
+    "Una casilla junto a cada tarea la marca como hecha en su lista; «Deshacer» la recupera.",
+  l_show_overdue: "Contador de atrasadas junto al título",
+  h_show_overdue:
+    "Muestra «3 atrasadas» mientras haya tareas atrasadas; desaparece cuando todo está hecho.",
+  h_show_search: "Busca en título, lugar, notas y persona en el periodo mostrado.",
+  l_show_alerts: "Revisión del día (dobles reservas, huecos, nadie en casa)",
+  l_gap_min: "Marcar un hueco desde (min, 0 = desactivado)",
+  l_late_warning: "Avisar si sigue en casa (min antes, 0 = desactivado)",
+  l_drag_drop: "Mover eventos arrastrando (vista diaria)",
+  l_family_calendars: "Calendarios familiares",
+  l_mealie_entry: "Mealie (ingredientes de la receta)",
+  h_mealie_entry:
+    "Elige tu integración de Mealie: una comida sin ingredientes en la nota los toma de su receta",
+  l_meal_calendars: "Plan de comidas (calendarios)",
+  h_meal_calendars:
+    "p. ej. el plan de comidas de Mealie o un calendario local: aparece primero con 🍽; al tocar muestra la receta y los ingredientes",
+  l_shopping_list: "Lista de la compra para ingredientes",
+  h_shopping_list:
+    "Cualquier lista todo (Bring!, local …): al tocar añade los ingredientes que faltan",
+  l_lock: "Bloqueo: solo los administradores cambian",
+  h_lock:
+    "Los demás usuarios pueden mirar y marcar, pero no crear, mover, editar ni borrar eventos ni añadir tareas",
+  l_lists: "Listas una al lado de otra",
+  h_lists: "Listas todo bajo la vista de día (compra, casa …): marcar y añadir allí mismo",
+  l_quick_add: "Evento en una frase",
+  h_quick_add:
+    "«Ben football Saturday 11am» – quién, qué, cuándo en alemán o inglés; abre el evento para revisarlo",
+  l_ai_import: "Fechas de una carta (AI Task)",
+  h_ai_import:
+    "Pega una carta del colegio o un correo; el AI Task de Home Assistant encuentra las fechas y tú las revisas. Necesita una entidad AI Task",
+  l_countdowns: "Cuentas atrás",
+  l_countdown_days: "Días de antelación en cuentas atrás",
+  l_weather_entity: "Entidad meteorológica",
+  l_show_weather: "Mostrar el tiempo",
+  l_hide_empty_persons: "Semana/tabla del mes: ocultar personas sin eventos",
+  l_week_dates: "Semana: mostrar la fecha bajo el día",
+  l_auto_return: "Volver a la vista inicial tras inactividad (min, 0 = desactivado)",
+  l_event_size: "Tamaño de fuente de eventos",
+  l_radius: "Radio de las esquinas de los bloques",
+  l_past_opacity: "Opacidad de eventos pasados",
+  l_name: "Nombre para mostrar",
+  l_person: "Persona (avatar y estado)",
+  l_calendar: "Calendarios (varios posibles)",
+  l_tasks: "Listas de tareas (las pendientes aparecen en el panel)",
+  l_dnd_entity: "No molestar (sensor del teléfono)",
+  h_dnd_entity:
+    "El sensor de no molestar (Android) o concentración (iOS) de la app: 🔕 en el panel, los mensajes llegan en silencio",
+  l_present_entity: "Presente mientras … (entidad)",
+  h_present_entity:
+    "p. ej. un input_boolean o una persona: la columna se pliega mientras indique «no está» (off, not_home, 0)",
+  l_present_state: "… tenga uno de estos estados",
+  h_present_state: "Opcional: los estados que significan «está», p. ej. «Papá» en un input_select",
+  l_present_from: "Presente la semana del",
+  h_present_from: "Custodia alterna: cualquier día de una semana en que la persona está",
+  l_present_every: "… y luego cada N semanas",
+  h_present_every: "2 = una semana sí y otra no",
+  l_color: "Color personalizado (hex, opcional)",
+  l_badges: "Insignias (p. ej., batería, sensores)",
+  l_hidden: "Oculto al iniciar",
+  l_driver: "Conduce (recogidas, llevadas)",
+  l_title_prefix: "Solo eventos con esta abreviatura (filtra todos los calendarios de la persona)",
+  h_title_prefix:
+    "Basta una abreviatura por persona, p. ej., R. Se reconoce «R: …», «R+B: …», «B/R - …», «[R] …», «… (R)»; mayúsculas y acentos dan igual. Varias: separar con «;».",
+  h_claim_prefix:
+    "Basta una abreviatura por persona, p. ej., R. Las conjuntas («R+B: …») aparecen en cada columna nombrada. En un calendario compartido también cuenta el nombre de la persona.",
+  l_claim_prefix: "Abreviatura para calendarios compartidos (recomendado)",
+  l_ride_patterns: "Palabras para trayectos",
+  l_private_patterns: "Eventos privados",
+  l_birthday_age: "Cumpleaños con edad",
+  l_compact: "Diseño compacto",
+  l_map_url: "Enlace de mapa (plantilla)",
+
+  /* ---- helper texts ---------------------------------------------- */
+  h_scroll_to_now: "Vista diaria a la hora actual, línea de tiempo a la línea actual, agenda a hoy",
+  h_swipe:
+    "Pantallas táctiles: desliza a izquierda o derecha para el día, semana o mes siguiente o anterior",
+  h_night_start:
+    "Tablet de pared: reloj oscuro y atenuado con los próximos eventos; un toque despierta el panel",
+  h_night_end: "Mañana: vuelta al panel normal",
+  h_screensaver_media:
+    "Una carpeta de Medios, p. ej., media-source://media_source/local/photos – presentación con reloj tras un tiempo sin tocar; un toque devuelve el panel",
+  h_night_wake_entity:
+    "Sensor de movimiento o presencia: cuando reporta «on», el panel se despierta como tras un toque",
+  h_day_offset:
+    "0 = hoy, 1 = mañana, -1 = ayer. Para una pantalla que deba mostrar el día siguiente",
+  h_slim_header:
+    "Los botones de días suben a la barra de navegación y el avatar se sitúa junto al nombre – ahorra unos 40 px",
+  h_hide_patterns: "Patrones de texto, p. ej., «Recreo» – las coincidencias se ocultan",
+  h_show_patterns: "Lista permitida: solo eventos cuyo título contenga uno de los patrones",
+  h_replace_patterns: "p. ej., «Tutoría => Clase» (sin => el texto se elimina)",
+  h_tentative_patterns: "Las coincidencias se dibujan con línea discontinua / translúcidas",
+  h_filter_duplicates: "El mismo evento en varios calendarios se muestra solo una vez",
+  h_hide_past: "La lista empieza hoy. Al retroceder a una semana anterior se sigue mostrando todo",
+  h_auto_return: "Quiosco: vuelve a «hoy» tras X minutos sin tocar la pantalla",
+  h_background_hours:
+    "0 = desactivado. Eventos largos (comedor, extraescolares…) como una banda sutil",
+  h_fit_height: "Comprime el día hasta que todo sea visible sin desplazarse",
+  h_full_height: "Para vista de panel / tablet de pared",
+  h_trim_hours: "Muestra solo las horas que realmente contienen eventos",
+  h_col_min_width: "Por debajo de este valor, el panel se desplaza horizontalmente",
+  h_family_calendars:
+    "Calendarios para todos – festivos, recogida de basura, vacaciones escolares. Se muestran sobre las personas y nunca cuentan como doble reserva",
+  h_countdowns:
+    'Vista actual: palabras como vacaciones o cumpleaños - los eventos coincidentes se muestran como etiquetas "en 12 días"',
+  h_countdown_days: "Cuántos días hacia adelante se muestran las cuentas atrás (por defecto 60)",
+  h_weather_entity: "Pronóstico diario en el encabezado (ubicación de HA)",
+  h_auto_icons:
+    "p. ej., médico → 🩺, deporte → 🏃, cumpleaños → 🎂 (los títulos con emoji no se modifican)",
+  h_icon_patterns: "Reglas propias, p. ej., «Abuela => 👵»",
+  h_show_focus: "Barra compacta sobre las vistas: qué está en curso / qué viene después",
+  h_show_alerts:
+    "Etiquetas sobre las vistas de día y línea de tiempo: una persona con doble reserva, un hueco sin supervisar entre dos eventos o todos fuera a la vez",
+  h_gap_min:
+    "Cuánto debe durar un hueco entre dos eventos de una persona para que merezca una advertencia",
+  h_late_warning:
+    "Un evento con ubicación empieza pronto y la entidad de la persona aún indica en casa: aviso en la revisión del día y en la vista actual",
+  h_drag_drop:
+    "Solo calendarios editables; arrastrar para mover, el borde inferior cambia la duración",
+  h_views: "Qué selectores aparecen en la parte superior",
+  h_tasks:
+    "Las tareas pendientes para hoy – y las atrasadas – aparecen como etiquetas. Márcalas en el panel («Marcar tareas en el panel» en Apariencia) o en tu app de tareas",
+  h_badges:
+    "Pequeñas etiquetas bajo el encabezado de la persona; al hacer clic se abren los detalles",
+  h_color: "Dejar vacío para usar el color de la paleta",
+  h_hidden: "La columna inicia plegada; un clic en el encabezado la vuelve a mostrar",
+  h_driver:
+    "Trayectos como «recoger a Mia» reciben un conductor; la revisión del día avisa si nadie conduce o si el conductor está ocupado",
+  h_ride_patterns: "Vacío = recoger, llevar, trayecto, pick up, drop off …",
+  h_birthday_age: "«Cumpleaños de la abuela (1946)» o «Max *2019» se muestra como «… (cumple 80)»",
+  h_private_patterns:
+    "Texto en el título o descripción, p. ej., «#privado» – muestra solo «Privado» y la hora",
+  h_compact: "Fuentes más pequeñas y espaciado más ajustado con un solo interruptor",
+  h_map_url: "Se sustituye {location}, p. ej., https://maps.apple.com/?q={location}",
+
+  /* ---- option labels --------------------------------------------- */
+  o_person: "Persona",
+  o_location: "Ubicación",
+  o_calendar: "Calendario",
+  o_monday: "Lunes",
+  o_sunday: "Domingo",
+  o_today: "Hoy (semana continua)",
+
+  /* ---- group titles ---------------------------------------------- */
+  g_views: "🗓 Vistas",
+  g_layout: "📐 Diseño y tamaño",
+  g_filters: "🧹 Filtros y limpieza",
+  g_tasks: "✅ Tareas, listas y comidas",
+  l_show_tasks: "Tareas en el panel",
+  h_show_tasks:
+    "Muestra las listas de tareas de las personas (por persona en Personas → Listas de tareas) como etiquetas, en la vista de tareas y el contador",
+  g_looks: "🎨 Apariencia (ajustes finos)",
+  g_kiosk: "🖥 Quiosco y extras",
+
+  /* ---- wizard ----------------------------------------------------- */
+  w_title: "👨‍👩‍👧‍👦 ¡Bienvenido al panel familiar!",
+  w_text:
+    "Listo en dos clics – la tarjeta detecta a tu familia automáticamente a partir de las entidades de persona y calendario de tu Home Assistant.",
+  w_detect: "✨ Paso 1: detectar personas automáticamente",
+  w_hint:
+    "Opcionalmente después: elige un perfil (abajo) o ajusta los detalles en los grupos. Por supuesto, también puedes añadir personas manualmente:",
+  w_empty: "＋ Empezar vacío",
+
+  /* ---- presets ---------------------------------------------------- */
+  p_tablet: "🖥 Tablet de pared",
+  p_tablet_title: "Pantalla completa, autoajuste, volver a hoy",
+  p_phone: "📱 Teléfono",
+  p_phone_title: "Agenda como vista inicial, columnas compactas",
+  p_reset: "🧩 Predeterminado",
+  p_reset_title: "Restablecer los ajustes de diseño",
+
+  /* ---- sections & controls ---------------------------------------- */
+  s_persons: "Personas",
+  s_calendars: "Calendarios (color y etiqueta)",
+  s_settings: "Ajustes",
+  b_add_person: "＋ Añadir persona",
+  b_detect: "✨ Detectar automáticamente",
+  b_up: "Subir",
+  b_down: "Bajar",
+  b_remove: "Eliminar",
+  b_auto: "Automático",
+  ph_label: "Etiqueta personalizada",
+  ph_icon: "Icono, p. ej., mdi:school",
+  ph_title_field: "Título desde campo (p. ej., description)",
+  cal_private: "Privado – mostrar solo «Privado» y la hora",
+  cal_route: "Compartido – enviar eventos «Nombre …» a esa persona (prefijo a recoger)",
+  cal_strip: "Quitar el nombre del título allí",
+  cal_names: "Los nombres de las personas también cuentan como abreviatura",
+  person_n: "Persona",
+  cal_hint_1:
+    "Los colores se aplican con «Colorear por: calendario», las etiquetas en el diálogo del evento. Icono = icono mdi delante del título. «Título desde campo» usa p. ej.",
+  cal_hint_2: "en lugar de",
+  cal_hint_3: "como título del evento.",
+  g_phone: "📱 Teléfono y tablón",
+  o_auto_phone: "Encontrar automáticamente (a través de la persona)",
+  l_notify: "Teléfono (app companion)",
+  h_notify: "Aquí llegan los mensajes de la tablet de pared y los recordatorios de trayectos",
+  l_eta: "Tiempo de viaje a casa (sensor, minutos)",
+  h_eta:
+    "p. ej., un sensor de tiempo de viaje de Waze o Google: «en casa en 12 min» mientras está fuera",
+  l_pinboard: "Tablón (lista de tareas)",
+  h_pinboard:
+    "Los elementos abiertos aparecen como notas; cualquiera añade desde el teléfono o por voz",
+  l_message_entity: "Mensajes de pared (input_text)",
+  h_message_entity:
+    "«Nombre: texto» en este ayudante se muestra en grande en la pared; la plantilla de automatización escribe aquí las respuestas del teléfono",
+  l_message_hours: "Mostrar un mensaje durante (horas)",
+  l_show_presence: "Mostrar dónde estuvo realmente cada uno",
+  h_show_presence:
+    "«desde 17:10» en el estado, y los lugares de hoy como franja en la línea de tiempo",
+  l_ping_topics: "Temas de mensaje",
+  h_ping_topics: "p. ej., «🍽️ La comida está lista»; un «?» delante pide respuesta",
+  l_ride_push: "Recordatorio de trayecto al conductor (min antes, 0 = desactivado)",
+  s_look: "Apariencia",
+  st_classic: "Clásico",
+  st_planner: "Agenda",
+  st_blueprint: "Plano",
+  st_aurora: "Aurora",
+  st_concrete: "Hormigón y madera",
+  st_night: "Cielo nocturno",
+  st_contrast: "Alto contraste",
+  st_clear: "Claro",
+  pal_default: "Estándar",
+  pal_pastel: "Pastel",
+  pal_vivid: "Vivo",
+  pal_earth: "Tonos tierra",
+  pal_colorblind: "Apto para daltonismo",
+  pal_system: "Sistema",
+  l_accent_color: "Color de acento",
+  l_now_color: "Línea de hora actual",
+  l_background_color: "Fondo",
+  l_background_image: "Imagen de fondo propia",
+  h_background_image:
+    "p. ej. /local/familia.jpg o media-source://media_source/local/fotos/jardin.jpg",
+  l_background_dim: "Imagen cubierta por el color de la tarjeta",
+  h_background_dim: "Más = texto más legible, menos = más imagen",
+  l_ha_theme: "Tema para esta tarjeta (temas de Home Assistant instalados)",
+  h_ha_theme:
+    "Se aplica al estilo Clásico; los demás estilos traen sus propios colores. Claro y oscuro siguen a Home Assistant.",
+  look_hint:
+    "A = según tu tema de Home Assistant. Los modos claro y oscuro siguen funcionando; el texto sigue legible sobre cualquier fondo.",
+  l_month_table_weekend_line_width: "Fines de semana: grosor de la línea",
+  l_month_table_weekend_background_opacity: "Fines de semana: opacidad del fondo",
+  l_month_table_marker_line_width: "Marcas de calendario: grosor de la línea",
+  l_month_table_marker_background_opacity: "Marcas de calendario: opacidad del fondo",
+  h_month_table_weekend_line_width:
+    "0–12 px. 0 oculta la línea. Por defecto: 4 px a la izquierda, 3 px abajo.",
+  h_month_table_marker_line_width:
+    "0–12 px. 0 oculta la línea. Por defecto: 4 px a la izquierda, 3 px abajo.",
+  h_month_table_weekend_background_opacity:
+    "0–100 %. 0 no añade fondo; 100 usa el color completo. Por defecto: 24 %.",
+  h_month_table_marker_background_opacity:
+    "0–100 %. 0 no añade fondo; 100 usa el color completo. Por defecto: 24 %.",
+  l_month_table_weekend_style: "Estilo del resaltado del fin de semana",
+  l_month_table_marker_style: "Estilo de las marcas de calendario",
+  h_month_table_weekend_style: "Línea izquierda, fondo, ambos o subrayado. Por defecto: fondo.",
+  h_month_table_marker_style:
+    "Por defecto: línea izquierda y fondo. En toda la fila se extienden el fondo y el subrayado; la línea izquierda queda en la fecha.",
+  o_highlight_line: "Solo línea izquierda",
+  o_highlight_background: "Solo fondo",
+  o_highlight_both: "Línea izquierda y fondo",
+  o_highlight_underline: "Subrayado",
+  l_header_position: "Título y botones de vista: posición",
+  l_navigation_position: "Navegación de mes/semana: posición",
+  l_navigation_layout: "Disposición de los botones de navegación",
+  l_equal_view_buttons: "Botones de vista: todos tan anchos como la etiqueta más larga",
+  l_controls_height: "Altura mínima de los botones",
+  l_controls_font_size: "Tamaño de letra de los botones",
+  l_navigation_arrow_width: "Ancho mínimo de las flechas de navegación",
+  l_month_table_fill_height: "Tabla del mes: llenar la altura disponible de la pantalla",
+  l_month_table_saturday_color: "Tabla del mes: color del sábado",
+  l_month_table_sunday_color: "Tabla del mes: color del domingo",
+  l_month_table_weekend_full_row: "Color del fin de semana en toda la fila del día",
+  l_month_table_marker_full_row: "Color del calendario de marcas en toda la fila del día",
+  h_month_table_weekend_full_row:
+    "Extiende el fondo y el subrayado del fin de semana a las personas. Independiente de las marcas de calendario. Desactivado por defecto.",
+  h_month_table_marker_full_row:
+    "Extiende el fondo y el subrayado del calendario a las personas. Los calendarios tienen prioridad sobre el fin de semana. Desactivado por defecto.",
+  l_month_table_today_style: "Tabla del mes: resaltar hoy",
+  l_month_table_today_color: "Hoy: color de resaltado",
+  l_month_table_today_outline_width: "Hoy: grosor del contorno",
+  h_month_table_today_color: "Vacío usa el color de acento del tema.",
+  o_today_background: "Fila coloreada",
+  o_today_outline: "Contorno alrededor de toda la fila",
+  h_month_table_marker_mode:
+    "El indicador de color muestra por defecto una barra a la izquierda. El estilo aparte controla líneas y fondos.",
+  l_month_table_marker_calendars: "Tabla del mes: calendarios que marcan la fecha",
+  l_month_table_marker_keep_columns:
+    "Mostrar también los calendarios de marcas en las columnas de personas",
+  l_month_table_marker_mode: "Marca de fecha: presentación",
+  l_month_table_marker_color: "Marca de fecha: color de resaltado propio",
+  l_month_table_marker_text_color: "Marca de fecha: color del texto",
+  l_month_table_marker_font_size: "Marca de fecha: tamaño de letra",
+  l_month_table_marker_grow: "Permitir que el texto de la marca aumente la altura de la fila",
+  l_month_table_date_width: "Tabla del mes: ancho mínimo de la columna de fechas",
+  h_controls_height: "Para pantallas táctiles, prueba 44 px. Vacío mantiene el tamaño actual.",
+  h_month_table_fill_height:
+    "Estira los meses cortos hasta el final de la pantalla; las filas llenas pueden necesitar más espacio.",
+  h_month_table_marker_calendars:
+    "Cualquier calendario, también sin persona asignada. Solo se marca el campo de la fecha.",
+  h_month_table_marker_keep_columns:
+    "Desactivado oculta en esta vista las columnas propias y esos eventos en las columnas mixtas.",
+  h_month_table_marker_color:
+    "Vacío usa el color del calendario y luego el de la persona. Si coinciden, gana el primer calendario elegido.",
+  h_month_table_marker_grow:
+    "Desactivado: el texto usa el espacio libre y se recorta si hace falta; color e información emergente siguen visibles. Activado: las filas crecen.",
+  h_month_table_date_width:
+    "92–280 px, por defecto 92 px. Los calendarios nunca ensanchan la columna; las fechas con letra más grande siguen cabiendo.",
+  h_month_table_saturday_color: "Tono de las fechas de los sábados.",
+  h_month_table_sunday_color: "Tono de las fechas de los domingos.",
+  o_top: "Arriba",
+  o_bottom: "Abajo",
+  o_nav_compact: "Juntos",
+  o_nav_spread: "Flecha izquierda / fecha centrada / flecha derecha",
+  o_marker_text: "Texto debajo de la fecha",
+  o_marker_chip: "Bloque de evento debajo de la fecha",
+  o_marker_indicator: "Solo indicador de color",
+  l_card_height: "Altura fija de la tarjeta",
+  l_month_table_full_height: "Mostrar el mes completo en la tabla del mes",
+  l_month_table_inline_date: "Tabla del mes: día de la semana y fecha en una línea",
+  l_month_table_compact_header: "Tabla del mes: avatar junto al nombre",
+  l_month_table_font_size: "Tabla del mes: tamaño de letra",
+  l_month_table_row_height: "Tabla del mes: altura mínima de las filas",
+  l_month_table_row_padding: "Tabla del mes: margen interior vertical",
+  l_month_table_event_gap: "Tabla del mes: espacio entre eventos",
+  h_card_height: "Incluye título y navegación. Vacío o 0 para altura automática.",
+  h_month_table_full_height:
+    "Muestra todas las filas sin barra de desplazamiento interna. En pantallas pequeñas, el panel aún puede desplazarse.",
+  h_month_table_inline_date:
+    "P. ej. lun 01.10. El tiempo queda debajo; la columna crece si hace falta",
+  h_month_table_compact_header: "Encabezados más bajos con avatar y nombre uno al lado del otro",
+  h_month_table_font_size:
+    "Tamaño base de fechas y nombres; eventos y horas se ajustan. Vacío mantiene los tamaños actuales (fecha: 12,5 px)",
+  h_month_table_row_height:
+    "Altura mínima del contenido, más el margen interior. Las filas llenas crecen. Por defecto: 48 px",
+  h_month_table_row_padding:
+    "Menos margen hace más compactas las filas y los eventos. Por defecto: 4 px",
+  h_month_table_event_gap: "Espacio vertical entre los eventos de una celda. Por defecto: 3 px",
+};
+
+const TABLE: Record<string, Dict> = { en: EN, de: DE, nl: NL, fr: FR, es: ES };
+/** Every shipped language, for the completeness test. */
+export const EDITOR_STRINGS: Readonly<Record<string, Dict>> = TABLE;
 
 /** Translate an editor key for the given two-letter language, EN as fallback. */
 export function et(lang: string, key: string): string {

@@ -5,7 +5,7 @@
 /*  functions as properties - which is exactly what we want to check.  */
 /* ------------------------------------------------------------------ */
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
-import { FALLBACK_COLORS } from "./ha-family-board-card";
+import { FALLBACK_COLORS, PALETTES } from "./ha-family-board-card";
 
 beforeAll(async () => {
   await import("./editor");
@@ -27,7 +27,11 @@ type Form = HTMLElement & {
 
 const mounted: HTMLElement[] = [];
 
-async function mountEditor(config: Record<string, unknown> = {}, lang = "de") {
+async function mountEditor(
+  config: Record<string, unknown> = {},
+  lang = "de",
+  services: Record<string, Record<string, unknown>> = {},
+) {
   const el = document.createElement("ha-family-board-card-month-table-editor") as HTMLElement & {
     setConfig(c: unknown): void;
     hass: unknown;
@@ -38,7 +42,7 @@ async function mountEditor(config: Record<string, unknown> = {}, lang = "de") {
     persons: [{ name: "Anna", calendar: "calendar.anna" }],
     ...config,
   });
-  el.hass = { locale: { language: lang }, states: {} };
+  el.hass = { locale: { language: lang }, states: {}, services };
   document.body.appendChild(el);
   mounted.push(el);
   await el.updateComplete;
@@ -78,7 +82,7 @@ describe("editor language", () => {
   });
 
   it("falls back to English for a language we do not ship", async () => {
-    const fr = await mountEditor({}, "fr");
+    const fr = await mountEditor({}, "it");
     expect(fr.settings.computeLabel({ name: "view" })).toBe("Default view");
   });
 
@@ -115,7 +119,7 @@ describe("editor colours", () => {
    */
   it("offers exactly the palette the card paints with", async () => {
     const { root } = await mountEditor();
-    const swatches = [...root.querySelectorAll(".swatch:not(.none)")].map((el) =>
+    const swatches = [...root.querySelectorAll(".person .swatch:not(.none)")].map((el) =>
       (el.getAttribute("style") ?? "").replace("background:", "").trim(),
     );
     expect(swatches).toEqual(FALLBACK_COLORS);
@@ -594,7 +598,7 @@ describe("private calendar switch", () => {
     el.addEventListener("config-changed", (e) =>
       seen.push((e as CustomEvent).detail.config as Record<string, unknown>),
     );
-    const boxes = root.querySelectorAll<HTMLInputElement>(".cal-private input");
+    const boxes = root.querySelectorAll<HTMLInputElement>(".cal-private:not(.cal-route) input");
     expect(boxes).toHaveLength(2);
     expect(root.querySelector(".cal-private")?.textContent).toContain("nur „Privat“");
     boxes[1].checked = true;
@@ -602,10 +606,303 @@ describe("private calendar switch", () => {
     expect(seen[seen.length - 1]?.calendars).toEqual({ "calendar.work": { private: true } });
     el.setConfig(seen[seen.length - 1]!);
     await el.updateComplete;
-    const again = root.querySelectorAll<HTMLInputElement>(".cal-private input");
+    const again = root.querySelectorAll<HTMLInputElement>(".cal-private:not(.cal-route) input");
     expect(again[1].checked).toBe(true);
     again[1].checked = false;
     again[1].dispatchEvent(new Event("change"));
     expect(seen[seen.length - 1]?.calendars).toBeUndefined();
+  });
+});
+
+describe("shared calendar routing", () => {
+  it("writes route_by_prefix and offers strip_prefix only once routing is on", async () => {
+    const { el, root } = await mountEditor({
+      persons: [
+        { name: "Anna", calendar: ["calendar.anna"] },
+        { name: "Family", calendar: ["calendar.family"] },
+      ],
+    });
+    const seen: Array<Record<string, unknown>> = [];
+    el.addEventListener("config-changed", (e) =>
+      seen.push((e as CustomEvent).detail.config as Record<string, unknown>),
+    );
+    let boxes = root.querySelectorAll<HTMLInputElement>(".cal-route input");
+    expect(boxes).toHaveLength(2); // one per calendar
+    boxes[1].checked = true;
+    boxes[1].dispatchEvent(new Event("change"));
+    expect(seen[seen.length - 1]?.calendars).toEqual({
+      "calendar.family": { route_by_prefix: true },
+    });
+    el.setConfig(seen[seen.length - 1]!);
+    await el.updateComplete;
+    boxes = root.querySelectorAll<HTMLInputElement>(".cal-route input");
+    expect(boxes).toHaveLength(4); // + strip_prefix and name_flags for the routed one
+    expect(boxes[3].checked).toBe(true); // names count by default
+    boxes[2].checked = true;
+    boxes[2].dispatchEvent(new Event("change"));
+    expect(seen[seen.length - 1]?.calendars).toEqual({
+      "calendar.family": { route_by_prefix: true, strip_prefix: true },
+    });
+    el.setConfig(seen[seen.length - 1]!);
+    await el.updateComplete;
+    boxes = root.querySelectorAll<HTMLInputElement>(".cal-route input");
+    boxes[3].checked = false;
+    boxes[3].dispatchEvent(new Event("change"));
+    expect(seen[seen.length - 1]?.calendars).toEqual({
+      "calendar.family": { route_by_prefix: true, strip_prefix: true, name_flags: false },
+    });
+  });
+});
+
+describe("phone and pin board settings", () => {
+  it("offers the companion-app phones Home Assistant knows, plus finding them automatically", async () => {
+    const { root } = await mountEditor({}, "de", {
+      notify: {
+        mobile_app_bens_pixel: {},
+        mobile_app_annas_iphone: {},
+        persistent_notification: {},
+      },
+    });
+    const form = root.querySelector(".person ha-form") as HTMLElement & {
+      schema: Array<{ name: string; selector: any }>;
+    };
+    const notify = form.schema.find((f) => f.name === "notify")!;
+    expect(notify.selector.select.options).toEqual([
+      { value: "auto", label: "Automatisch finden (über die Person)" },
+      { value: "mobile_app_annas_iphone", label: "annas_iphone" },
+      { value: "mobile_app_bens_pixel", label: "bens_pixel" },
+    ]);
+    expect(form.schema.some((f) => f.name === "eta")).toBe(true);
+  });
+
+  it("groups pin board, wall messages, presence, topics and ride reminders", async () => {
+    const { fields, groupTitles } = await mountEditor({ message_entity: "input_text.wand" });
+    expect(groupTitles()).toContain("📱 Handy & Pinnwand");
+    for (const f of [
+      "pinboard",
+      "message_entity",
+      "message_hours",
+      "show_presence",
+      "ping_topics",
+      "ride_push",
+    ])
+      expect(fields()).toContain(f);
+  });
+});
+
+describe("title flags", () => {
+  it("shows prefix lists as one text and drops emptied fields", async () => {
+    const { el, root } = await mountEditor({
+      persons: [
+        {
+          name: "René",
+          calendar: "calendar.family",
+          title_prefix: ["R:", "R/", "R+B"],
+          claim_prefix: "R",
+        },
+      ],
+    });
+    const form = root.querySelector(".person ha-form") as HTMLElement & {
+      data: Record<string, unknown>;
+      computeHelper: (s: { name: string }) => string | undefined;
+    };
+    expect(form.data.title_prefix).toBe("R:; R/; R+B");
+    expect(form.computeHelper({ name: "title_prefix" })).toContain("R+B");
+    const seen: Array<Record<string, any>> = [];
+    el.addEventListener("config-changed", (e) =>
+      seen.push((e as CustomEvent).detail.config as Record<string, any>),
+    );
+    form.dispatchEvent(
+      new CustomEvent("value-changed", {
+        detail: { value: { ...form.data, title_prefix: "R:; B+R", claim_prefix: "" } },
+      }),
+    );
+    const person = seen[seen.length - 1].persons[0];
+    expect(person.title_prefix).toBe("R:; B+R");
+    expect("claim_prefix" in person).toBe(false);
+  });
+});
+
+describe("look: style, palette and colours", () => {
+  type Ed = HTMLElement & { setConfig(c: unknown): void; updateComplete: Promise<unknown> };
+  const changes = (el: HTMLElement) => {
+    const seen: Array<Record<string, unknown>> = [];
+    el.addEventListener("config-changed", (e) =>
+      seen.push((e as CustomEvent).detail.config as Record<string, unknown>),
+    );
+    return seen;
+  };
+  const dotColors = (root: ShadowRoot, sel: string) =>
+    [...root.querySelectorAll(sel)].map((el) =>
+      (el.getAttribute("style") ?? "").replace("background:", "").trim(),
+    );
+
+  it("offers every style and writes the chosen one; Classic removes it again", async () => {
+    const { el, root } = await mountEditor();
+    const seen = changes(el);
+    const tiles = [...root.querySelectorAll<HTMLButtonElement>(".look")];
+    expect(tiles.map((t) => t.dataset.style)).toEqual([
+      "classic",
+      "planner",
+      "blueprint",
+      "aurora",
+      "concrete",
+      "night",
+      "contrast",
+      "clear",
+    ]);
+    expect(tiles.map((t) => t.textContent!.trim())).toEqual([
+      "Klassisch",
+      "Planer",
+      "Bauplan",
+      "Aurora",
+      "Beton & Holz",
+      "Nachthimmel",
+      "Hoher Kontrast",
+      "Klar",
+    ]);
+    tiles[2].click();
+    expect(seen[seen.length - 1].style).toBe("blueprint");
+    (el as Ed).setConfig(seen[seen.length - 1]);
+    await (el as Ed).updateComplete;
+    expect(root.querySelector(".look.on")?.getAttribute("data-style")).toBe("blueprint");
+    root.querySelector<HTMLButtonElement>('.look[data-style="classic"]')!.click();
+    expect("style" in seen[seen.length - 1]).toBe(false);
+  });
+
+  it("offers the installed Home Assistant themes and writes ha_theme", async () => {
+    const { el, root } = await mountEditor();
+    const seen = changes(el);
+    const form = root.querySelector<HTMLElement & { schema: unknown; data: unknown }>(
+      "ha-form.ha-theme",
+    )!;
+    expect(form.schema).toEqual([{ name: "ha_theme", selector: { theme: {} } }]);
+    const pick = (value: string) =>
+      form.dispatchEvent(
+        new CustomEvent("value-changed", { detail: { value: { ha_theme: value } } }),
+      );
+    pick("Sunset");
+    expect(seen[seen.length - 1].ha_theme).toBe("Sunset");
+    (el as Ed).setConfig(seen[seen.length - 1]);
+    await (el as Ed).updateComplete;
+    expect(form.data).toEqual({ ha_theme: "Sunset" });
+    pick("");
+    expect("ha_theme" in seen[seen.length - 1]).toBe(false);
+  });
+
+  it("shows switches that are on by default as on, and keeps them out of the YAML", async () => {
+    const { el, settings } = await mountEditor({ show_tasks: false });
+    const data = (settings as unknown as { data: Record<string, unknown> }).data;
+    expect([
+      data.drag_drop,
+      data.show_now_line,
+      data.show_progress,
+      data.dim_past,
+      data.show_tasks,
+    ]).toEqual([true, true, true, true, false]);
+    const seen = changes(el);
+    settings.dispatchEvent(
+      new CustomEvent("value-changed", {
+        detail: { value: { ...data, show_tasks: true, drag_drop: false } },
+      }),
+    );
+    const last = seen[seen.length - 1];
+    expect("show_tasks" in last).toBe(false); // back on = back to the default
+    expect(last.drag_drop).toBe(false);
+    expect("show_now_line" in last).toBe(false);
+  });
+
+  it("groups to-dos, lists and meals, with the to-do switch first", async () => {
+    const { el, settings } = await mountEditor({
+      persons: [{ name: "Anna", calendar: "calendar.anna", tasks: "todo.anna" }],
+    });
+    const group = (settings.schema as Schema[]).find(
+      (g) => g.title === "✅ To-dos, Listen & Essen",
+    )!;
+    expect(group.schema!.map((f) => f.name)).toEqual([
+      "show_tasks",
+      "task_check",
+      "show_overdue",
+      "lists",
+      "meal_calendars",
+    ]);
+    (el as Ed).setConfig({
+      type: "custom:family-board-card",
+      persons: [{ name: "Anna", calendar: "calendar.anna", tasks: "todo.anna" }],
+      show_tasks: false,
+    });
+    await (el as Ed).updateComplete;
+    const off = (settings.schema as Schema[]).find((g) => g.title === "✅ To-dos, Listen & Essen")!;
+    expect(off.schema!.map((f) => f.name)).toEqual(["show_tasks", "lists", "meal_calendars"]);
+  });
+
+  it("offers every card, person and calendar option somewhere in the visual editor", async () => {
+    // the sources as text (Vite's ?raw), to compare the option lists with the editor
+    const src = (await import("./ha-family-board-card.ts?raw")).default;
+    const ed = (await import("./editor.ts?raw")).default;
+    const block = (start: string) => {
+      const i = src.indexOf(start);
+      return src.slice(i, src.indexOf("\n}\n", i));
+    };
+    const keys = (text: string) => [...text.matchAll(/^\s{2,6}([a-z_]+)\??:/gm)].map((m) => m[1]);
+    const card = keys(block("export interface FamilyBoardConfig"));
+    const person = keys(block("interface PersonConfig"));
+    const missing = [...card, ...person].filter((k) => !new RegExp(`["\\.]${k}["\\s:,)]`).test(ed));
+    // persons and calendars have their own editors; everything else must be reachable without YAML
+    expect(missing.filter((k) => !["persons", "type"].includes(k))).toEqual([]);
+  });
+
+  it("writes the background picture with its dimming, and removes both together", async () => {
+    const { el, root } = await mountEditor();
+    const seen = changes(el);
+    const form = () =>
+      root.querySelector<HTMLElement & { schema: Array<{ name: string }> }>("ha-form.bg-image")!;
+    expect(form().schema.map((s) => s.name)).toEqual(["background_image"]);
+    form().dispatchEvent(
+      new CustomEvent("value-changed", {
+        detail: { value: { background_image: " /local/wand.jpg ", background_dim: 60 } },
+      }),
+    );
+    const last = seen[seen.length - 1];
+    expect([last.background_image, last.background_dim]).toEqual(["/local/wand.jpg", 60]);
+    (el as Ed).setConfig(last);
+    await (el as Ed).updateComplete;
+    expect(form().schema.map((s) => s.name)).toEqual(["background_image", "background_dim"]);
+    form().dispatchEvent(
+      new CustomEvent("value-changed", {
+        detail: { value: { background_image: "", background_dim: 60 } },
+      }),
+    );
+    const cleared = seen[seen.length - 1];
+    expect("background_image" in cleared || "background_dim" in cleared).toBe(false);
+  });
+
+  it("a palette changes the person dots and the colours offered per person", async () => {
+    const { el, root } = await mountEditor({
+      persons: [{ name: "Anna" }, { name: "Ben" }],
+      palette: "colorblind",
+    });
+    expect(dotColors(root, ".person .pdot")).toEqual(PALETTES.colorblind.slice(0, 2));
+    expect(dotColors(root, ".person:first-child .swatch:not(.none)")).toEqual(PALETTES.colorblind);
+    const seen = changes(el);
+    root.querySelector<HTMLButtonElement>(".pal")!.click(); // Standard
+    expect("palette" in seen[seen.length - 1]).toBe(false);
+  });
+
+  it("sets and clears the theme colours", async () => {
+    const { el, root } = await mountEditor();
+    const seen = changes(el);
+    const row = (key: string) =>
+      [...root.querySelectorAll(".color-row")].find((r) =>
+        r.querySelector(".swatch")?.getAttribute("aria-label")?.startsWith(key),
+      )!;
+    row("Hintergrund").querySelector<HTMLButtonElement>(".swatch")!.click();
+    expect(seen[seen.length - 1].background_color).toBe("#ffffff");
+    row("Akzentfarbe").querySelectorAll<HTMLButtonElement>(".swatch")[2].click();
+    expect(seen[seen.length - 1].accent_color).toBe("#7c3aed");
+    (el as Ed).setConfig(seen[seen.length - 1]);
+    await (el as Ed).updateComplete;
+    row("Akzentfarbe").querySelector<HTMLButtonElement>(".swatch.none")!.click();
+    expect("accent_color" in seen[seen.length - 1]).toBe(false);
   });
 });

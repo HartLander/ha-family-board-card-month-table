@@ -3,26 +3,34 @@ import { property, state } from "lit/decorators.js";
 import type { HomeAssistant, LovelaceCardEditor } from "custom-card-helpers";
 import {
   autoDetectPersons,
-  FALLBACK_COLORS,
   monthTableHighlightSettings,
   monthTableTodayOutlineWidth,
+  PALETTES,
+  paletteOf,
+  STYLES,
 } from "./ha-family-board-card";
 import type { FamilyBoardConfig } from "./ha-family-board-card";
 import { langOf, localize } from "./localize";
 import { et } from "./editor-i18n";
 
 interface PersonConfig {
+  title_prefix?: string | string[];
+  claim_prefix?: string | string[];
   name?: string;
+  tasks?: string | string[];
   person?: string;
   calendar?: string | string[];
   color?: string;
   badges?: string[];
   hidden?: boolean;
   driver?: boolean;
+  notify?: string;
+  eta?: string;
+  dnd_entity?: string;
 }
 
-const VIEW_VALUES = ["now", "day", "timeline", "week", "month", "month_table", "agenda"];
-/** What the card shows when `views` is unset ("now" and "month_table" are opt-in). */
+const VIEW_VALUES = ["now", "day", "timeline", "week", "month", "month_table", "agenda", "tasks"];
+/** What the card shows when `views` is unset ("now", "month_table" and "tasks" are opt-in). */
 const DEFAULT_VIEWS = ["day", "timeline", "week", "month", "agenda"];
 const MONTH_COLORS = [
   "month_table_saturday_color",
@@ -31,16 +39,31 @@ const MONTH_COLORS = [
   "month_table_marker_text_color",
   "month_table_today_color",
 ] as const;
+/** Card switches that are on unless set to false. */
+const DEFAULT_ON = ["drag_drop", "show_now_line", "show_progress", "dim_past", "show_tasks"];
 
 // One ha-form per person row, with entity pickers filtered by domain.
 const PERSON_SCHEMA = [
   { name: "name", selector: { text: {} } },
   { name: "person", selector: { entity: { filter: { domain: "person" } } } },
   { name: "calendar", selector: { entity: { filter: { domain: "calendar" }, multiple: true } } },
+  { name: "title_prefix", selector: { text: {} } },
+  { name: "claim_prefix", selector: { text: {} } },
   { name: "badges", selector: { entity: { multiple: true } } },
   { name: "color", selector: { text: {} } },
   { name: "hidden", selector: { boolean: {} } },
   { name: "driver", selector: { boolean: {} } },
+  {
+    name: "dnd_entity",
+    selector: { entity: { filter: [{ domain: "sensor" }, { domain: "binary_sensor" }] } },
+  },
+  { name: "present_entity", selector: { entity: {} } },
+  { name: "present_state", selector: { text: { multiple: true } } },
+  { name: "present_from", selector: { date: {} } },
+  {
+    name: "present_every",
+    selector: { number: { min: 1, max: 8, step: 1, mode: "box" } },
+  },
 ];
 const TASKS_FIELD = {
   name: "tasks",
@@ -97,7 +120,28 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
    */
   private _personSchema(): unknown[] {
     const hasTodo = Object.keys(this.hass?.states ?? {}).some((e) => e.startsWith("todo."));
-    return hasTodo ? [...PERSON_SCHEMA, TASKS_FIELD] : PERSON_SCHEMA;
+    const base = hasTodo ? [...PERSON_SCHEMA, TASKS_FIELD] : [...PERSON_SCHEMA];
+    // phones of the companion app, as Home Assistant knows them
+    const phones = Object.keys((this.hass?.services as any)?.notify ?? {})
+      .filter((s) => s.startsWith("mobile_app_"))
+      .sort();
+    return [
+      ...base,
+      {
+        name: "notify",
+        selector: {
+          select: {
+            mode: "dropdown",
+            custom_value: true,
+            options: [
+              { value: "auto", label: this._t("o_auto_phone") },
+              ...phones.map((s) => ({ value: s, label: s.replace(/^mobile_app_/, "") })),
+            ],
+          },
+        },
+      },
+      { name: "eta", selector: { entity: { filter: { domain: "sensor" } } } },
+    ];
   }
 
   /** Localized view options for the dropdown / multi-select. */
@@ -133,6 +177,8 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
           data[`${prefix}_background_opacity`] = appearance.opacity;
       }
     }
+    // switches that are on unless turned off must also look on in the editor
+    for (const k of DEFAULT_ON) data[k] = (this._config as Record<string, unknown>)[k] !== false;
     for (const key of MONTH_COLORS) {
       const hex = this._config[key];
       if (typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex))
@@ -149,6 +195,9 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
     const hasTimeline = views.includes("timeline");
     const hasMonthTable = views.includes("month_table") || cfg.view === "month_table";
     const hasWeek = views.includes("week") || hasMonthTable;
+    const hasTasks = (this._persons ?? []).some((p) =>
+      Array.isArray(p.tasks) ? p.tasks.length > 0 : !!p.tasks,
+    );
 
     const layout: unknown[] = [];
     if (hasDay || hasTimeline) {
@@ -353,6 +402,7 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
         selector: { number: { min: 0, max: 60, step: 1, mode: "box", unit_of_measurement: "min" } },
       },
       { name: "scroll_to_now", selector: { boolean: {} } },
+      { name: "lock", selector: { boolean: {} } },
       { name: "swipe", selector: { boolean: {} } },
       { name: "night_start", selector: { time: {} } },
       { name: "night_end", selector: { time: {} } },
@@ -454,6 +504,28 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
           },
         },
       ]),
+      // everything about to-dos, lists and meals in one place
+      group(this._t("g_tasks"), "mdi:checkbox-marked-outline", [
+        { name: "show_tasks", selector: { boolean: {} } },
+        // checking off and the counter only mean something while the to-dos show
+        ...(hasTasks && cfg.show_tasks !== false
+          ? [
+              { name: "task_check", selector: { boolean: {} } },
+              { name: "show_overdue", selector: { boolean: {} } },
+            ]
+          : []),
+        { name: "lists", selector: { entity: { filter: { domain: "todo" }, multiple: true } } },
+        {
+          name: "meal_calendars",
+          selector: { entity: { filter: { domain: "calendar" }, multiple: true } },
+        },
+        ...(cfg.meal_calendars
+          ? [
+              { name: "shopping_list", selector: { entity: { filter: { domain: "todo" } } } },
+              { name: "mealie_entry", selector: { config_entry: { integration: "mealie" } } },
+            ]
+          : []),
+      ]),
       group(this._t("g_layout"), "mdi:resize", layout),
       group(this._t("g_filters"), "mdi:broom", [
         { name: "hide_patterns", selector: { text: { multiple: true } } },
@@ -465,10 +537,22 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
         { name: "birthday_age", selector: { boolean: {} } },
         { name: "private_patterns", selector: { text: { multiple: true } } },
         { name: "ride_patterns", selector: { text: { multiple: true } } },
-        ...(hasWeek ? [{ name: "hide_empty_persons", selector: { boolean: {} } }] : []),
+        ...(hasWeek
+          ? [
+              { name: "hide_empty_persons", selector: { boolean: {} } },
+              ...(views.includes("week")
+                ? [{ name: "week_dates", selector: { boolean: {} } }]
+                : []),
+            ]
+          : []),
       ]),
       group(this._t("g_looks"), "mdi:palette", [
         { name: "show_focus", selector: { boolean: {} } },
+        { name: "simple", selector: { boolean: {} } },
+        { name: "show_search", selector: { boolean: {} } },
+        { name: "event_qr", selector: { boolean: {} } },
+        { name: "quick_add", selector: { boolean: {} } },
+        { name: "ai_import", selector: { entity: { filter: { domain: "ai_task" } } } },
         { name: "show_alerts", selector: { boolean: {} } },
         {
           name: "late_warning",
@@ -532,6 +616,28 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
         },
       ]),
       group(this._t("g_kiosk"), "mdi:tablet-dashboard", extras),
+      group(this._t("g_phone"), "mdi:cellphone-message", [
+        { name: "pinboard", selector: { entity: { filter: { domain: "todo" } } } },
+        { name: "message_entity", selector: { entity: { filter: { domain: "input_text" } } } },
+        ...(cfg.message_entity
+          ? [
+              {
+                name: "message_hours",
+                selector: {
+                  number: { min: 1, max: 24, step: 1, mode: "slider", unit_of_measurement: "h" },
+                },
+              },
+            ]
+          : []),
+        { name: "show_presence", selector: { boolean: {} } },
+        { name: "ping_topics", selector: { text: { multiple: true } } },
+        {
+          name: "ride_push",
+          selector: {
+            number: { min: 0, max: 60, step: 5, mode: "slider", unit_of_measurement: "min" },
+          },
+        },
+      ]),
     ];
   }
 
@@ -573,9 +679,18 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
       delete next.month_table_today_outline_width;
     }
     if (typeof next.time_grid === "string") next.time_grid = Number(next.time_grid);
+
     // keep persons + calendars untouched by the settings form
+    // a default-on switch that is on stays out of the YAML, as before
+    const base = { ...this._config } as Record<string, unknown>;
+    for (const k of DEFAULT_ON) {
+      if (next[k] !== false) {
+        delete next[k];
+        delete base[k];
+      }
+    }
     const config: FamilyBoardConfig = {
-      ...this._config,
+      ...(base as FamilyBoardConfig),
       ...next,
       persons: this._persons,
       ...(this._config.calendars ? { calendars: this._config.calendars } : {}),
@@ -659,6 +774,10 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
     if (Array.isArray(value.badges) && value.badges.length === 0) delete value.badges;
     if (!value.hidden) delete value.hidden;
     if (!value.driver) delete value.driver;
+    if (!value.notify) delete value.notify;
+    if (!value.eta) delete value.eta;
+    if (!value.title_prefix) delete value.title_prefix;
+    if (!value.claim_prefix) delete value.claim_prefix;
     // collapse a single-calendar array back to a string for tidy YAML
     if (Array.isArray(value.calendar)) {
       if (value.calendar.length === 0) delete value.calendar;
@@ -671,7 +790,14 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
   /** Normalize a person's calendar to an array for the multi-entity picker. */
   private _personData(p: PersonConfig): PersonConfig {
     const calendar = Array.isArray(p.calendar) ? p.calendar : p.calendar ? [p.calendar] : [];
-    return { ...p, calendar };
+    // prefix lists from YAML show as "R:; R+B" in the text field
+    const joined = (v?: string | string[]) => (Array.isArray(v) ? v.join("; ") : v);
+    return {
+      ...p,
+      calendar,
+      title_prefix: joined(p.title_prefix),
+      claim_prefix: joined(p.claim_prefix),
+    };
   }
 
   private _setPersonColor(idx: number, color?: string): void {
@@ -732,13 +858,22 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
       icon?: string | null;
       title_field?: string | null;
       private?: boolean;
+      route_by_prefix?: boolean;
+      strip_prefix?: boolean;
+      name_flags?: boolean;
     },
   ): void {
     const map = { ...(this._config.calendars ?? {}) };
     const entry = { ...(map[entity] ?? {}) } as Record<string, string | boolean>;
-    if (patch.private !== undefined) {
-      if (patch.private) entry.private = true;
-      else delete entry.private;
+    for (const flag of ["private", "route_by_prefix", "strip_prefix"] as const) {
+      if (patch[flag] === undefined) continue;
+      if (patch[flag]) entry[flag] = true;
+      else delete entry[flag];
+    }
+    // on by default: only "off" is written
+    if (patch.name_flags !== undefined) {
+      if (patch.name_flags) delete entry.name_flags;
+      else entry.name_flags = false;
     }
     for (const key of ["color", "label", "icon", "title_field"] as const) {
       const val = patch[key];
@@ -758,11 +893,167 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
     return (this.hass.states[entity]?.attributes?.friendly_name as string | undefined) || entity;
   }
 
+  /* ---- look: style, person colours, theme colours ----------------- */
+  private _setLook(key: string, value?: string): void {
+    const cfg = { ...this._config, persons: this._persons } as Record<string, unknown>;
+    const isDefault =
+      !value ||
+      (key === "style" && value === "classic") ||
+      (key === "palette" && value === "default");
+    if (isDefault) delete cfg[key];
+    else cfg[key] = value;
+    this._emit(cfg as unknown as FamilyBoardConfig);
+  }
+
+  /** A tiny board in the given style: header line, two people, three events. */
+  private _styleTile(style: string) {
+    const on = (this._config.style ?? "classic") === style;
+    const cols = paletteOf({ palette: this._config.palette, style });
+    return html`
+      <button
+        class="look ${on ? "on" : ""}"
+        data-style=${style}
+        aria-pressed=${on ? "true" : "false"}
+        @click=${() => this._setLook("style", style)}
+      >
+        <span class="mini mini-${style}" aria-hidden="true">
+          <span class="mini-top"></span>
+          <span class="mini-ev" style="--c:${cols[0]};top:12px;height:12px"></span>
+          <span class="mini-ev r" style="--c:${cols[1]};top:16px;height:16px"></span>
+          <span class="mini-ev" style="--c:${cols[0]};top:28px;height:8px"></span>
+        </span>
+        <span class="look-name">${this._t(`st_${style}`)}</span>
+      </button>
+    `;
+  }
+
+  private _colorRow(key: string, choices: string[]) {
+    const current = (this._config as Record<string, unknown>)[key] as string | undefined;
+    return html`
+      <div class="color-row">
+        <span class="color-label">${this._t(`l_${key}`)}</span>
+        <div class="swatches">
+          ${choices.map(
+            (c) =>
+              html`<button
+                class="swatch ${current?.toLowerCase() === c.toLowerCase() ? "on" : ""}"
+                style="background:${c}"
+                title=${c}
+                aria-label=${`${this._t(`l_${key}`)} ${c}`}
+                @click=${() => this._setLook(key, c)}
+              ></button>`,
+          )}
+          <button
+            class="swatch none ${!current ? "on" : ""}"
+            title=${this._t("b_auto")}
+            aria-label=${`${this._t(`l_${key}`)} ${this._t("b_auto")}`}
+            @click=${() => this._setLook(key)}
+          >
+            A
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  private _renderLook() {
+    const palette = this._config.palette ?? "default";
+    return html`
+      <div class="section-title">${this._t("s_look")}</div>
+      <div class="looks">${STYLES.map((s) => this._styleTile(s))}</div>
+      <div class="palettes">
+        ${Object.entries(PALETTES).map(
+          ([name, cols]) => html`
+            <button
+              class="pal ${palette === name ? "on" : ""}"
+              aria-pressed=${palette === name ? "true" : "false"}
+              @click=${() => this._setLook("palette", name)}
+            >
+              <span class="pal-dots" aria-hidden="true"
+                >${cols.slice(0, 5).map((c) => html`<i style="background:${c}"></i>`)}</span
+              >
+              ${this._t(`pal_${name}`)}
+            </button>
+          `,
+        )}
+      </div>
+      <ha-form
+        class="ha-theme"
+        .hass=${this.hass}
+        .data=${{ ha_theme: this._config.ha_theme ?? "" }}
+        .schema=${[{ name: "ha_theme", selector: { theme: {} } }]}
+        .computeLabel=${this._label}
+        .computeHelper=${this._helper}
+        @value-changed=${(e: CustomEvent) =>
+          this._setLook(
+            "ha_theme",
+            (e.detail.value as { ha_theme?: string }).ha_theme || undefined,
+          )}
+      ></ha-form>
+      ${this._colorRow("accent_color", [
+        "#03a9f4",
+        "#2563eb",
+        "#7c3aed",
+        "#db2777",
+        "#ea580c",
+        "#16a34a",
+        "#0f766e",
+      ])}
+      ${this._colorRow("now_color", ["#ef4444", "#f97316", "#eab308", "#22c55e", "#3b82f6", "#a855f7"])}
+      ${this._colorRow("background_color", [
+        "#ffffff",
+        "#f8f5ee",
+        "#fdf2f8",
+        "#eef6ff",
+        "#f0fdf4",
+        "#1c1c1e",
+        "#0f172a",
+      ])}
+      <ha-form
+        class="bg-image"
+        .hass=${this.hass}
+        .data=${{
+          background_image: this._config.background_image ?? "",
+          background_dim: this._config.background_dim ?? 70,
+        }}
+        .schema=${[
+          { name: "background_image", selector: { text: {} } },
+          ...(this._config.background_image
+            ? [
+                {
+                  name: "background_dim",
+                  selector: {
+                    number: { min: 0, max: 95, step: 5, mode: "slider", unit_of_measurement: "%" },
+                  },
+                },
+              ]
+            : []),
+        ]}
+        .computeLabel=${this._label}
+        .computeHelper=${this._helper}
+        @value-changed=${(e: CustomEvent) => {
+          const v = e.detail.value as { background_image?: string; background_dim?: number };
+          const cfg = { ...this._config, persons: this._persons } as Record<string, unknown>;
+          const img = v.background_image?.trim();
+          if (img) {
+            cfg.background_image = img;
+            cfg.background_dim = v.background_dim;
+          } else {
+            delete cfg.background_image;
+            delete cfg.background_dim;
+          }
+          this._emit(cfg as unknown as FamilyBoardConfig);
+        }}
+      ></ha-form>
+      <div class="hint">${this._t("look_hint")}</div>
+    `;
+  }
+
   /* ---- render ------------------------------------------------------ */
   private _swatches(current: string | undefined, pick: (c?: string) => void) {
     return html`
       <div class="swatches">
-        ${FALLBACK_COLORS.map(
+        ${paletteOf(this._config).map(
           (c) => html`
             <button
               class="swatch ${current?.toLowerCase() === c ? "on" : ""}"
@@ -813,6 +1104,8 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
         </button>
       </div>
 
+      ${this._renderLook()}
+
       <div class="section-title">${this._t("s_persons")}</div>
       <div class="persons">
         ${persons.map(
@@ -821,7 +1114,9 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
               <div class="person-head">
                 <span
                   class="pdot"
-                  style="background:${p.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length]}"
+                  style="background:${
+                    p.color || paletteOf(this._config)[idx % paletteOf(this._config).length]
+                  }"
                 ></span>
                 <span class="pidx">${p.name || `${this._t("person_n")} ${idx + 1}`}</span>
                 <div class="ptools">
@@ -928,6 +1223,43 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
                         />
                         ${this._t("cal_private")}
                       </label>
+                      <label class="cal-private cal-route">
+                        <input
+                          type="checkbox"
+                          .checked=${meta.route_by_prefix === true}
+                          @change=${(e: Event) =>
+                            this._setCalMeta(c, {
+                              route_by_prefix: (e.target as HTMLInputElement).checked,
+                            })}
+                        />
+                        ${this._t("cal_route")}
+                      </label>
+                      ${
+                        meta.route_by_prefix
+                          ? html`<label class="cal-private cal-route">
+                                <input
+                                  type="checkbox"
+                                  .checked=${meta.strip_prefix === true}
+                                  @change=${(e: Event) =>
+                                    this._setCalMeta(c, {
+                                      strip_prefix: (e.target as HTMLInputElement).checked,
+                                    })}
+                                />
+                                ${this._t("cal_strip")}
+                              </label>
+                              <label class="cal-private cal-route">
+                                <input
+                                  type="checkbox"
+                                  .checked=${meta.name_flags !== false}
+                                  @change=${(e: Event) =>
+                                    this._setCalMeta(c, {
+                                      name_flags: (e.target as HTMLInputElement).checked,
+                                    })}
+                                />
+                                ${this._t("cal_names")}
+                              </label>`
+                          : nothing
+                      }
                     </div>
                   `;
                 })}
@@ -1009,6 +1341,169 @@ export class FamilyBoardCardEditor extends LitElement implements LovelaceCardEdi
     }
     .presets button:hover {
       border-color: var(--primary-color);
+    }
+    .looks {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      gap: 8px;
+    }
+    .look {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 6px;
+      border: 2px solid var(--divider-color);
+      border-radius: 10px;
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color);
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+    }
+    .look.on,
+    .pal.on {
+      border-color: var(--primary-color);
+    }
+    .mini {
+      position: relative;
+      width: 100%;
+      height: 42px;
+      border-radius: 6px;
+      background: var(--secondary-background-color, #f5f5f5);
+      overflow: hidden;
+    }
+    .mini-top {
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 7px;
+      background: var(--divider-color);
+    }
+    .mini-ev {
+      position: absolute;
+      left: 8%;
+      width: 40%;
+      border-left: 3px solid var(--c);
+      border-radius: 3px;
+      background: color-mix(in srgb, var(--c) 32%, transparent);
+    }
+    .mini-ev.r {
+      left: 54%;
+    }
+    .mini-planner {
+      background: #fbf8f1 radial-gradient(circle, #d6ccb6 1px, transparent 1.4px) 0 0 / 7px 7px;
+    }
+    .mini-planner .mini-ev {
+      background: #fff;
+      border-top: 2px solid var(--c);
+      box-shadow: 0 1px 2px rgba(70, 50, 20, 0.25);
+    }
+    .mini-blueprint {
+      background: #123a63 linear-gradient(rgba(198, 222, 255, 0.2) 1px, transparent 1px) 0 0 / 8px
+        8px;
+    }
+    .mini-blueprint .mini-top {
+      background: rgba(198, 222, 255, 0.35);
+    }
+    .mini-blueprint .mini-ev {
+      background: transparent;
+      outline: 1.5px solid var(--c);
+      outline-offset: -1.5px;
+      border-left: none;
+    }
+    .mini-aurora {
+      background:
+        radial-gradient(at 15% 10%, #c4b5fd 0, transparent 55%),
+        radial-gradient(at 85% 90%, #fbcfe8 0, transparent 55%),
+        radial-gradient(at 90% 5%, #99f6e4 0, transparent 50%), #f3f1fb;
+    }
+    .mini-aurora .mini-ev {
+      border-radius: 6px;
+      border-left: none;
+      background: rgba(255, 255, 255, 0.7);
+      box-shadow: inset 3px 0 0 var(--c);
+    }
+    .mini-concrete {
+      background: #d9d6d0;
+    }
+    .mini-concrete .mini-top {
+      height: 9px;
+      background: linear-gradient(180deg, #a06a42, #7e4f2e);
+    }
+    .mini-concrete .mini-ev {
+      border-radius: 0;
+      background: #fbfaf7;
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.15);
+    }
+    .mini-night {
+      background:
+        radial-gradient(1px 1px at 10px 30px, #fff 50%, transparent 51%),
+        radial-gradient(1px 1px at 70% 12px, #fff 50%, transparent 51%),
+        linear-gradient(160deg, #0b1026, #1b1446);
+    }
+    .mini-night .mini-top {
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .mini-night .mini-ev {
+      background: color-mix(in srgb, var(--c) 25%, #14183a);
+      box-shadow: 0 0 6px color-mix(in srgb, var(--c) 60%, transparent);
+    }
+    .mini-clear {
+      background: #f2f2f7;
+    }
+    .mini-clear .mini-top {
+      background: rgba(118, 118, 128, 0.14);
+      border-radius: 4px;
+    }
+    .mini-clear .mini-ev {
+      background: color-mix(in srgb, var(--c) 16%, #fff);
+      border-left: 2px solid var(--c);
+      border-radius: 3px;
+    }
+    .mini-contrast .mini-ev {
+      background: transparent;
+      outline: 2px solid var(--c);
+      outline-offset: -2px;
+      border-left: none;
+    }
+    .palettes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .pal {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px 4px 6px;
+      border: 2px solid var(--divider-color);
+      border-radius: 999px;
+      background: var(--card-background-color, #fff);
+      color: var(--primary-text-color);
+      cursor: pointer;
+      font: inherit;
+      font-size: 12px;
+    }
+    .pal-dots {
+      display: inline-flex;
+    }
+    .pal-dots i {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      margin-left: -3px;
+      border: 1.5px solid var(--card-background-color, #fff);
+    }
+    .color-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 10px;
+    }
+    .color-label {
+      font-size: 12.5px;
+      color: var(--secondary-text-color);
     }
     .section-title {
       font-weight: 600;
