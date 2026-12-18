@@ -1219,6 +1219,60 @@ for (const [view, dark, dialog, night] of [
   await page.close();
 }
 
+/* --- date markers and family events open their event ----------------- */
+for (const mode of ["text", "chip"]) {
+  for (const width of [1400, 400]) {
+    const { page, errors } = await open({ view: "month_table", width });
+    const name = `Markierung als ${mode}, ${width}px`;
+    const before = await page.evaluate(async (mode) => {
+      const card = document.querySelector("family-board-card-month-table");
+      card.setConfig({
+        ...card._config,
+        family_calendars: ["calendar.muell"],
+        month_table_marker_calendars: ["calendar.ferien"],
+        month_table_marker_mode: mode,
+        month_table_marker_grow: true, // date and weather fill the row: without it the label is clipped
+      });
+      await card.updateComplete;
+      await new Promise((ok) => setTimeout(ok, 100));
+      await card.updateComplete;
+      const root = card.renderRoot;
+      const marker = root.querySelector(`button.date-marker-${mode}`);
+      const style = marker && getComputedStyle(marker);
+      const box = marker?.getBoundingClientRect();
+      const cell = marker?.closest(".wday").getBoundingClientRect();
+      return {
+        markers: root.querySelectorAll(`button.date-marker-${mode}`).length,
+        family: root.querySelectorAll(".wday button.famchip").length,
+        border: style && [style.borderLeftWidth, style.borderTopWidth].join(" "),
+        inside: !!box && box.height >= 12 && box.left >= cell.left - 1 && box.right <= cell.right + 1,
+      };
+    }, mode);
+    check(
+      `Markierungen und Familientermine sind Knöpfe (${name})`,
+      before.markers > 0 && before.family > 0 && before.inside &&
+        before.border === (mode === "chip" ? "3px 0px" : "0px 0px"),
+      JSON.stringify(before),
+    );
+    const found = await axe(page, null, { rules: { "color-contrast": { enabled: false } } });
+    check(`axe: keine Barrierefreiheits-Fehler (${name})`, found.length === 0, found.join(", "));
+    for (const sel of [`button.date-marker-${mode}`, ".wday button.famchip"]) {
+      await page.locator("family-board-card-month-table").locator(sel).first().click();
+      const after = await page.evaluate(async () => {
+        const card = document.querySelector("family-board-card-month-table");
+        await card.updateComplete;
+        const open = { dialog: !!card.renderRoot.querySelector(".dialog"), table: !!card.renderRoot.querySelector(".month-table") };
+        card._closeDialog();
+        await card.updateComplete;
+        return open;
+      });
+      check(`Antippen öffnet den Termin (${name}, ${sel})`, after.dialog && after.table, JSON.stringify(after));
+    }
+    check(`keine Konsolenfehler (${name})`, errors.length === 0, errors.join(" | "));
+    await page.close();
+  }
+}
+
 /* --- the new warnings, rides and the photo screensaver ------------- */
 // late warning, rides and private markers in the day, now and agenda views
 for (const [view, dark] of [["day"], ["day", true], ["now"], ["agenda"]]) {
